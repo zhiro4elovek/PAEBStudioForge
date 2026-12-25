@@ -1,0 +1,7 @@
+node_modules/
+tests/tmp/
+*.log
+*.sqlite*
+.env
+dist/
+/Forge.exe

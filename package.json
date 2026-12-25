@@ -1,0 +1,26 @@
+{
+  "name": "forge",
+  "version": "1.0.2",
+  "description": "",
+  "main": "server.mjs",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "node server.mjs",
+    "speech-model": "node speech-model.mjs",
+    "dist": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1",
+    "release": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/release.ps1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "dompurify": "^3.5.2",
+    "lucide-static": "^1.94.0",
+    "marked": "^18.4.2",
+    "sherpa-onnx-node": "2.0.4"
+  },
+  "optionalDependencies": {
+    "forge-tts-win": "npm:sherpa-onnx-win-x64@1.12.39"
+  }
+}

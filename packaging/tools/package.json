@@ -1,0 +1,1 @@
+{"name":"forge-tools","private":true,"dependencies":{"@anthropic-ai/claude-code-win32-x64":"2.1.353","@earendil-works/pi-coding-agent":"1.8.0","@openai/codex":"0.179.0"}}

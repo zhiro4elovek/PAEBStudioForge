@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forge</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23ff904b' d='M11 5h15l-8 44L1 62z'/%3E%3Cpath fill='%23ffb674' d='M11 5h52L48 19H8.55zM7 27h36L28 41H4.55z'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/ui.js"></script>
+  </head>
+  <body>
+    <svg width="0" height="0" aria-hidden="true" class="symbols">
+      <defs>
+        <linearGradient id="metal" x1="0" x2=".8" y1="0" y2="1">
+          <stop stop-color="#fff2c9"/>
+          <stop offset=".42" stop-color="#ffa663"/>
+          <stop offset="1" stop-color="#ff6025"/>
+        </linearGradient>
+        <linearGradient id="edge" x1=".2" x2=".5" y1="0" y2="1">
+          <stop stop-color="#a03917"/>
+          <stop offset=".48" stop-color="#ff7737"/>
+          <stop offset="1" stop-color="#ffbb75"/>
+        </linearGradient>
+        <symbol id="forge" viewBox="0 0 64 64">
+          <path fill="url(#edge)" d="M11 5h15l-8 44L1 62z"/>
+          <path fill="url(#metal)" d="M11 5h52L48 19H8.55zM7 27h36L28 41H4.55z"/>
+          <path fill="#fff1cd" d="M11 5h52L12 6 8.55 19zM7 27h36L8 28 4.55 41z"/>
+          <path fill="#8d301c" d="M4.55 41h15L3 50z"/>
+        </symbol>
+      </defs>
+    </svg>
+    <aside>
+      <div class="brand">
+        <svg class="logo" aria-hidden="true"><use href="#forge"/></svg>Forge<button
+          data-act="collapse"
+          title="Свернуть"
+          data-icon="panel-left"
+        ></button>
+      </div>
+      <button class="new" data-act="new" data-icon="plus">
+        Новая сессия <kbd>Alt N</kbd>
+      </button>
+      <label class="search"
+        ><i class="i-search"></i
+        ><input id="search" placeholder="Найти сессию" /><kbd
+          >Ctrl K</kbd
+        ></label
+      >
+      <div class="caption">
+        Проекты<button
+          data-act="project"
+          data-icon="folder-plus"
+          title="Добавить проект"
+        ></button>
+      </div>
+      <nav></nav>
+      <footer>
+        <button data-act="activeView" data-icon="activity">Активные</button
+        ><button data-act="archiveView" data-icon="archive">Архив</button
+        ><button data-act="models" data-icon="sliders-horizontal">
+          Модели
+        </button
+        ><button
+          data-act="generalRules"
+          data-icon="scroll-text"
+          title="Общие правила для всех чатов"
+        >
+          Правила
+        </button
+        ><button
+          data-act="schedules"
+          data-icon="timer"
+          title="Планировщик: писать в чат, если агент остановился"
+        >
+          Таймер
+        </button>
+      </footer>
+    </aside>
+    <main>
+      <header>
+        <button data-act="collapse" data-icon="panel-left" title="Проекты и сессии"></button
+        ><span id="crumb"></span>
+        <div id="status" role="status"></div>
+        <span id="connection" role="status" title="Локальный сервер">Локальный сервер</span>
+        <button
+          id="gallery"
+          title="Медиа сессии"
+          data-icon="image"
+          data-act="gallery"
+          hidden
+        ></button
+        ><button
+          title="Переименовать"
+          data-icon="pencil"
+          data-act="rename"
+        ></button
+        ><button
+          title="Архивировать / вернуть"
+          data-icon="archive"
+          data-act="archive"
+        ></button
+        ><button id="update" type="button" data-act="update" hidden></button
+        ><button id="push" type="button" data-act="push" hidden></button>
+      </header>
+      <section id="log"><article></article></section>
+      <div id="dock">
+        <div id="welcome">
+          <canvas id="embers" width="2240" height="800" aria-hidden="true"></canvas>
+          <svg class="logo" aria-hidden="true"><use href="#forge"/></svg>
+          <h1>Над чем поработаем?</h1>
+          <button id="folder" data-icon="folder" data-act="choose"></button>
+        </div>
+        <div class="box">
+          <div id="preview" hidden></div>
+          <div id="commands" hidden></div>
+          <textarea
+            aria-label="Сообщение агенту"
+            rows="2"
+            placeholder="Опиши задачу или вставь скриншот…"
+            autofocus
+          ></textarea>
+          <div class="bar">
+            <input type="file" hidden accept="image/*" multiple /><button
+              title="Прикрепить изображения"
+              data-icon="paperclip"
+              data-act="attach"
+            ></button
+            ><button id="agent" data-act="agent"></button
+            ><button
+              id="settings"
+              data-act="settings"
+              title="Модель и effort"
+            ></button
+            ><button class="access" data-icon="shield-alert" data-act="access" title="Полный доступ">
+              <span>Полный доступ</span></button
+            ><button id="team" type="button" data-act="hybrid" aria-haspopup="dialog">Гибрид</button
+            ><button id="council" type="button" data-act="council" aria-haspopup="dialog">Совет</button
+            ><div class="actions"><button id="mic" type="button" data-act="mic" title="Голосовой ввод (Ctrl+Пробел)" data-icon="mic"></button
+            ><button id="stop" type="button" data-act="stop" title="Остановить" data-icon="square" hidden></button
+            ><button id="send" data-act="send"></button></div>
+          </div>
+        </div>
+        <div class="hint">
+          <button type="button" id="tokens" data-act="usage" aria-haspopup="dialog" title="Расход по агентам и запросам"></button>
+          <div id="limits" hidden aria-label="Остаток лимитов">
+            <span>Осталось</span>
+            <button type="button" data-limit="Codex">Codex 5h … · 1w …</button>
+            <button type="button" data-limit="Claude">
+              Claude 5h … · 1w …
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+    <section id="viewer" hidden aria-label="Просмотр файлов">
+      <div class="grip" title="Потяни, чтобы изменить ширину"></div>
+      <div class="vhead">
+        <span id="vname" class="cut"></span><small id="vcount"></small>
+        <button hidden id="readDoc" data-icon="volume-2"></button>
+        <button data-act="step" data-key="-1" data-icon="chevron-left" title="Предыдущий (←)"></button
+        ><button data-act="step" data-key="1" data-icon="chevron-right" title="Следующий (→)"></button
+        ><button data-act="reveal" data-icon="folder-search" title="Показать в папке"></button
+        ><button data-act="external" data-icon="external-link" title="Открыть в приложении"></button
+        ><button data-act="wide" data-icon="maximize-2" title="Во всё окно (F)"></button
+        ><button data-act="unview" data-icon="x" title="Закрыть (Esc)"></button>
+      </div>
+      <div id="stage"></div>
+      <div id="strip"></div>
+    </section>
+    <div id="chatMenu" popover></div>
+    <dialog>
+      <div class="head">
+        <h2></h2>
+        <button data-act="close" data-icon="x" aria-label="Закрыть" title="Закрыть (Esc)"></button>
+      </div>
+      <form></form>
+    </dialog>
+    <div id="toast" hidden></div>
+  </body>
+</html>
