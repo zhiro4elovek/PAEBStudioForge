@@ -11,7 +11,7 @@ try {
   New-Item -ItemType Directory "$root\web","$root\tools" | Out-Null
   Copy-Item packaging\install.ps1,packaging\Shortcut.cs "$temp\bundle"
   Copy-Item packaging\update.ps1 $root
-  foreach ($mod in 'agents','council','dispatcher','document','launch','limits','media','runtime','reader','reader-worker','server','speech-model','speech-worker','speech','team','telegram') {
+  foreach ($mod in 'agents','council','dispatcher','document','launch','limits','media','paths','runtime','reader','reader-worker','server','speech-model','speech-worker','speech','team','telegram') {
     Copy-Item "$mod.mjs" $root
   }
   Copy-Item package.json,package-lock.json,packaging\README.md,start.bat,stop.bat,telegram-setup.bat,telegram-start.bat,telegram-stop.bat,login.bat,login.mjs,packaging\check.mjs $root

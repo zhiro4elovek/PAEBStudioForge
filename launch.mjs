@@ -4,6 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isWindows, isMac, dataDir, findExecutable } from './paths.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
 const port = Number(process.env.FORGE_PORT || 4387)
 const url = 'http://127.0.0.1:' + port
@@ -63,7 +64,7 @@ async function start() {
   }
   // Telegram-бот поднимается вместе с Forge, если настроен. Второй экземпляр сам завершится.
   try {
-    const dir = process.env.FORGE_DATA || join(process.env.LOCALAPPDATA, 'Forge')
+    const dir = dataDir()
     const bot = JSON.parse(readFileSync(join(dir, 'telegram.json'), 'utf8'))
     if (bot.token && bot.owner)
       spawn(process.execPath, ['telegram.mjs'], {
@@ -73,9 +74,20 @@ async function start() {
       }).unref()
   } catch {}
   if (!process.argv.includes('--no-browser')) {
-    const browser = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `$ErrorActionPreference='Stop'; Start-Process '${url}'`], { windowsHide: true })
-    if (browser.status !== 0) throw Error('Откройте в браузере ' + url)
+    if (isWindows) {
+      const browser = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        `$ErrorActionPreference='Stop'; Start-Process '${url}'`], { windowsHide: true })
+      if (browser.status !== 0) throw Error('Откройте в браузере ' + url)
+    } else {
+      const program = isMac ? 'open' : findExecutable('xdg-open')
+      if (!program) {
+        console.log('Откройте в браузере ' + url)
+        return
+      }
+      const browser = spawnSync(program, [url], { stdio: 'ignore' })
+      if (browser.error || browser.status !== 0)
+        console.log('Откройте в браузере ' + url)
+    }
   }
 }
 await start()

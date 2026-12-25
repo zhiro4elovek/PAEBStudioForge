@@ -1,6 +1,6 @@
 {
   "name": "forge",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "",
   "main": "server.mjs",
   "scripts": {
@@ -21,6 +21,7 @@
     "sherpa-onnx-node": "2.0.4"
   },
   "optionalDependencies": {
-    "forge-tts-win": "npm:sherpa-onnx-win-x64@1.12.39"
+    "forge-tts-win": "npm:sherpa-onnx-win-x64@1.12.39",
+    "forge-tts-linux": "npm:sherpa-onnx-linux-x64@1.12.39"
   }
 }

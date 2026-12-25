@@ -12,6 +12,7 @@ import { createServer, connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isWindows, dataDir, autostartFile } from './paths.mjs'
 import { randomUUID, randomInt } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -29,13 +30,13 @@ import {
 const here = dirname(fileURLToPath(import.meta.url))
 const port = Number(process.env.FORGE_PORT || 4387)
 const forge = 'http://127.0.0.1:' + port
-const dir = resolve(
-  process.env.FORGE_DATA || join(process.env.LOCALAPPDATA, 'Forge'),
-)
+const dir = dataDir()
 const configFile = join(dir, 'telegram.json')
 const logFile = join(dir, 'telegram.log')
 const api = (process.env.FORGE_TELEGRAM_API || 'https://api.telegram.org').replace(/\/+$/, '')
-const pipe = '\\\\.\\pipe\\forge-telegram-' + port
+const pipe = isWindows
+  ? '\\\\.\\pipe\\forge-telegram-' + port
+  : join(tmpdir(), 'forge-telegram-' + port + '.sock')
 const LIMIT = 3500 // сырой текст одного сообщения, с запасом до 4096 после разметки
 const EDIT_GAP = 1500
 const STALE = 15 * 60 * 1000
@@ -830,7 +831,7 @@ async function poll() {
       updates = await tg('getUpdates', { offset: config.offset || 0, timeout: 50, allowed_updates: ['message', 'callback_query'] }, { timeout: 65000 })
     } catch (e) {
       if (e.code === 401) {
-        log('Токен отклонён Telegram. Запусти telegram-setup.bat')
+        log('Токен отклонён Telegram. Запусти ' + (isWindows ? 'telegram-setup.bat' : 'forge telegram'))
         process.exit(1)
       }
       if (e.code === 409) log('Этот бот уже опрашивается в другом месте')
@@ -853,22 +854,45 @@ async function poll() {
 const version = statSync(fileURLToPath(import.meta.url)).mtimeMs
 function single() {
   return new Promise((ok) => {
-    const server = createServer((c) =>
-      c.on('data', (d) => {
-        const [cmd, arg] = String(d).trim().split(' ')
-        if (cmd === 'ping') c.end('pong')
-        else if (cmd === 'stop') {
-          log('Остановлен командой --stop')
-          c.end('ok', () => process.exit(0))
-        } else if (cmd === 'replace') {
-          if (!(Number(arg) > version)) return c.end('keep')
-          log('Заменён новой версией бота')
-          c.end('ok', () => process.exit(0))
-        }
-      }),
-    )
-    server.on('error', () => ok(false))
-    server.listen(pipe, () => ok(true))
+    const listen = () => {
+      const server = createServer((c) =>
+        c.on('data', (d) => {
+          const [cmd, arg] = String(d).trim().split(' ')
+          if (cmd === 'ping') c.end('pong')
+          else if (cmd === 'stop') {
+            log('Остановлен командой --stop')
+            c.end('ok', () => process.exit(0))
+          } else if (cmd === 'replace') {
+            if (!(Number(arg) > version)) return c.end('keep')
+            log('Заменён новой версией бота')
+            c.end('ok', () => process.exit(0))
+          }
+        }),
+      )
+      server.on('error', () => ok(false))
+      if (!isWindows) {
+        try {
+          rmSync(pipe, { force: true })
+        } catch {}
+      }
+      server.listen(pipe, () => ok(true))
+    }
+    if (isWindows) return listen()
+    // На POSIX сокет остаётся после остановки процесса. Проверяем, жив ли бот.
+    const probe = connect(pipe)
+    const timer = setTimeout(() => {
+      probe.destroy()
+      listen()
+    }, 300)
+    probe.on('connect', () => {
+      clearTimeout(timer)
+      probe.destroy()
+      ok(false)
+    })
+    probe.on('error', () => {
+      clearTimeout(timer)
+      listen()
+    })
   })
 }
 function ask(message, timeout = 3000) {
@@ -886,7 +910,7 @@ const running = async () => (await ask('ping', 1500)) === 'pong'
 // Ручной запуск: бот уходит в фон, окно консоли можно закрыть.
 async function start() {
   if (!config.token || !config.owner) {
-    console.log('Бот не настроен. Запусти telegram-setup.bat')
+    console.log('Бот не настроен. Запусти ' + (isWindows ? 'telegram-setup.bat' : 'forge telegram'))
     process.exit(1)
   }
   const was = await running()
@@ -923,7 +947,7 @@ async function claim() {
 
 async function main() {
   if (!config.token || !config.owner) {
-    log('Бот не настроен. Запусти telegram-setup.bat')
+    log('Бот не настроен. Запусти ' + (isWindows ? 'telegram-setup.bat' : 'forge telegram'))
     process.exit(1)
   }
   if (!(await claim())) process.exit(0)
@@ -992,14 +1016,31 @@ async function setup() {
   delete config.draft
   save()
   await tg('sendMessage', { chat_id: config.owner, text: 'Аккаунт привязан. Этот бот отвечает только тебе.' }).catch(() => {})
-  const startup = join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Forge Telegram.vbs')
-  const auto = (await rl.question('3. Запускать Forge и бота при входе в Windows? [Y/n] ')).trim().toLowerCase()
-  if (auto !== 'n' && auto !== 'н') {
-    const q = (s) => s.replace(/"/g, '""')
-    writeFileSync(
-      startup,
-      `Set sh = CreateObject("WScript.Shell")\r\nsh.CurrentDirectory = "${q(here)}"\r\nsh.Run """${q(process.execPath)}"" ""${q(join(here, 'launch.mjs'))}"" --no-browser", 0, False\r\n`,
+  const startup = autostartFile()
+  const auto = (
+    await rl.question(
+      isWindows
+        ? '3. Запускать Forge и бота при входе в Windows? [Y/n] '
+        : '3. Запускать Forge и бота при входе в систему? [Y/n] ',
     )
+  )
+    .trim()
+    .toLowerCase()
+  if (auto !== 'n' && auto !== 'н') {
+    mkdirSync(dirname(startup), { recursive: true })
+    if (isWindows) {
+      const q = (s) => s.replace(/"/g, '""')
+      writeFileSync(
+        startup,
+        `Set sh = CreateObject("WScript.Shell")\r\nsh.CurrentDirectory = "${q(here)}"\r\nsh.Run """${q(process.execPath)}"" ""${q(join(here, 'launch.mjs'))}"" --no-browser", 0, False\r\n`,
+      )
+    } else {
+      const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'"
+      writeFileSync(
+        startup,
+        `[Desktop Entry]\nType=Application\nName=Forge\nComment=Forge server and Telegram bot\nExec=${q(process.execPath)} ${q(join(here, 'launch.mjs'))} --no-browser\nPath=${here}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`,
+      )
+    }
     console.log('   Автозапуск добавлен: ' + startup)
   } else if (existsSync(startup)) {
     rmSync(startup)

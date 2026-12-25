@@ -4,10 +4,11 @@ import { createInterface } from 'node:readline'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { isWindows, claudePath, codexCommand, piPath, piNode as piNodePath } from './paths.mjs'
 
 const home = homedir(),
   piHome = join(home, '.pi/agent')
-const piNode = join(process.env.LOCALAPPDATA, 'pi-node/current/node.exe')
+const piNode = piNodePath()
 export function configured() {
   try {
     const { providers } = JSON.parse(
@@ -89,11 +90,20 @@ export function run({
     finish(err || (!answered ? 'Агент завершился без ответа. ' + errors : ''), rest)
   }
   function kill() {
-    if (child?.pid && child.exitCode === null)
+    if (!child?.pid || child.exitCode !== null) return
+    if (isWindows)
       spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], {
         windowsHide: true,
         stdio: 'ignore',
       })
+    else
+      try {
+        process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        try {
+          child.kill('SIGKILL')
+        } catch {}
+      }
   }
   const answer = (t) => {
     if (t) {
@@ -122,10 +132,9 @@ export function run({
       ? rules + '\n\nЗапрос пользователя:\n' + input
       : input
   if (s.agent === 'Codex') {
-    args = [
-      process.env.FORGE_CODEX || join(env.APPDATA, 'npm/node_modules/@openai/codex/bin/codex.js'),
-      'app-server',
-    ]
+    const codex = codexCommand()
+    program = codex.program
+    args = [...codex.args, 'app-server']
     const rpc = (id, method, params) => send({ id, method, params })
     start = () =>
       rpc(1, 'initialize', {
@@ -276,7 +285,7 @@ export function run({
       }
     }
   } else if (s.agent === 'Claude') {
-    program = process.env.FORGE_CLAUDE || join(home, '.local/bin/claude.exe')
+    program = claudePath()
     args = [
       '-p',
       '--input-format',
@@ -428,7 +437,7 @@ export function run({
     const outputLimit = local ? Math.min(65536, Math.floor(local.context / 2)) : 0
     program = !process.env.FORGE_PI && existsSync(piNode) ? piNode : process.execPath
     args = [
-      process.env.FORGE_PI || join(piHome, 'bin/pi-launcher.js'),
+      piPath(),
       '--mode',
       'rpc',
       '--session-id',
@@ -556,7 +565,7 @@ export function run({
       }
     }
   }
-  child = spawn(program, args, { cwd, env, windowsHide: true })
+  child = spawn(program, args, { cwd, env, windowsHide: true, detached: !isWindows })
   child.stderr.on('data', (d) => (errors = (errors + d).slice(-3000)))
   child.stdin.on('error', () => {})
   child.on('error', (err) => end(err.message))
@@ -596,21 +605,16 @@ export function run({
 export function catalog(agent, cwd, profile) {
   const codex = agent === 'Codex',
     claude = agent === 'Claude'
+  const codexRun = codex ? codexCommand() : null
   const program = codex
-    ? process.execPath
+    ? codexRun.program
     : claude
-      ? process.env.FORGE_CLAUDE || join(home, '.local/bin/claude.exe')
+      ? claudePath()
       : !process.env.FORGE_PI && existsSync(piNode)
         ? piNode
         : process.execPath
   const args = codex
-    ? [
-        process.env.FORGE_CODEX || join(
-          process.env.APPDATA,
-          'npm/node_modules/@openai/codex/bin/codex.js',
-        ),
-        'app-server',
-      ]
+    ? [...codexRun.args, 'app-server']
     : claude
       ? [
           '-p',
@@ -622,7 +626,7 @@ export function catalog(agent, cwd, profile) {
           '--no-session-persistence',
         ]
       : [
-          process.env.FORGE_PI || join(piHome, 'bin/pi-launcher.js'),
+          piPath(),
           '--mode',
           'rpc',
           '--no-session',

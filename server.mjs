@@ -23,6 +23,7 @@ import { createMedia } from './media.mjs'
 import { readDocument } from './document.mjs'
 import { createReader } from './reader.mjs'
 import { createSpeech, MODEL, RATE, MAX_SECONDS } from './speech.mjs'
+import { isWindows, isMac, dataDir, findExecutable } from './paths.mjs'
 
 const version = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
@@ -33,9 +34,7 @@ const updateManifest =
 const port = Number(process.env.FORGE_PORT || 4387),
   host = '127.0.0.1:' + port,
   origin = 'http://' + host
-const dir = resolve(
-  process.env.FORGE_DATA || join(process.env.LOCALAPPDATA, 'Forge'),
-)
+const dir = dataDir()
 mkdirSync(dir, { recursive: true })
 const db = new DatabaseSync(join(dir, 'forge.sqlite'))
 db.exec(`PRAGMA journal_mode=WAL;
@@ -102,15 +101,29 @@ function compareVersion(a, b) {
   }
   return 0
 }
-function validManifest(m) {
+function validEntry(e) {
   return (
-    m &&
-    typeof m.version === 'string' &&
-    /^\d+\.\d+\.\d+/.test(m.version) &&
-    typeof m.url === 'string' &&
-    m.url.startsWith('https://') &&
-    /^[a-f0-9]{64}$/i.test(m.sha256 || '')
+    e &&
+    typeof e.url === 'string' &&
+    e.url.startsWith('https://') &&
+    /^[a-f0-9]{64}$/i.test(e.sha256 || '')
   )
+}
+// У манифеста общие поля для Windows и отдельные разделы linux, darwin.
+function platformEntry(m) {
+  if (isWindows)
+    return { url: m.url, sha256: m.sha256, installer: !!m.installer }
+  const key = isMac ? 'darwin' : 'linux'
+  const e = m[key]
+  if (!e || typeof e !== 'object') return null
+  return { url: e.url, sha256: e.sha256, installer: !!e.installer }
+}
+function validManifest(m) {
+  if (!m || typeof m.version !== 'string' || !/^\d+\.\d+\.\d+/.test(m.version))
+    return false
+  if (validEntry(m)) return true
+  const e = platformEntry(m)
+  return !!e && validEntry(e)
 }
 // Проверка обновления не блокирует работу. При ошибке сети остаётся прежний результат.
 async function checkUpdate() {
@@ -124,14 +137,15 @@ async function checkUpdate() {
     if (!r.ok) return updateInfo
     const m = await r.json()
     if (!validManifest(m)) return updateInfo
+    const entry = platformEntry(m)
     const next =
-      compareVersion(m.version, version) > 0
+      compareVersion(m.version, version) > 0 && entry && validEntry(entry)
         ? {
             latest: m.version,
             notes: String(m.notes || ''),
-            url: m.url,
-            sha256: m.sha256.toLowerCase(),
-            installer: !!m.installer,
+            url: entry.url,
+            sha256: entry.sha256.toLowerCase(),
+            installer: !!entry.installer,
           }
         : null
     const changedInfo =
@@ -549,51 +563,83 @@ async function api(action, b) {
       const tag = uuid().slice(0, 8)
       const tmp = join(tmpdir(), 'forge-update-' + tag)
       mkdirSync(tmp, { recursive: true })
-      const zip = join(tmp, 'update.zip')
-      writeFileSync(zip, buf)
       const stage = join(parent, 'app-new-' + tag)
       mkdirSync(stage, { recursive: true })
-      const system = process.env.SystemRoot || 'C:\\Windows'
+      const old = join(parent, 'app-old-' + tag)
+      const logFile = join(dir, 'update.log')
+      if (isWindows) {
+        const zip = join(tmp, 'update.zip')
+        writeFileSync(zip, buf)
+        const system = process.env.SystemRoot || 'C:\\Windows'
+        await promisify(execFile)(
+          join(system, 'System32', 'tar.exe'),
+          ['-xf', zip, '-C', stage],
+          { windowsHide: true },
+        )
+        assert(existsSync(join(stage, 'server.mjs')), 'В обновлении нет server.mjs')
+        const script = join(tmp, 'update.ps1')
+        const updater = existsSync(join(appDir, 'update.ps1'))
+          ? join(appDir, 'update.ps1')
+          : join(appDir, 'packaging', 'update.ps1')
+        writeFileSync(script, readFileSync(updater, 'utf8'))
+        const child = spawn(
+          join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-WindowStyle',
+            'Hidden',
+            '-File',
+            script,
+            '-AppDir',
+            appDir,
+            '-StageDir',
+            stage,
+            '-OldDir',
+            old,
+            '-TempDir',
+            tmp,
+            '-LogFile',
+            logFile,
+            '-Port',
+            String(port),
+            '-Version',
+            info.latest,
+          ],
+          { detached: true, stdio: 'ignore', windowsHide: true },
+        )
+        child.unref()
+        return true
+      }
+      const archive = join(tmp, 'update.tar.gz')
+      writeFileSync(archive, buf)
       await promisify(execFile)(
-        join(system, 'System32', 'tar.exe'),
-        ['-xf', zip, '-C', stage],
+        'tar',
+        ['-xzf', archive, '-C', stage],
         { windowsHide: true },
       )
       assert(existsSync(join(stage, 'server.mjs')), 'В обновлении нет server.mjs')
-      const script = join(tmp, 'update.ps1')
-      const updater = existsSync(join(appDir, 'update.ps1'))
-        ? join(appDir, 'update.ps1')
-        : join(appDir, 'packaging', 'update.ps1')
+      const updater = existsSync(join(appDir, 'update.sh'))
+        ? join(appDir, 'update.sh')
+        : join(appDir, 'packaging', 'update.sh')
+      assert(existsSync(updater), 'В обновлении нет update.sh')
+      const script = join(tmp, 'update.sh')
       writeFileSync(script, readFileSync(updater, 'utf8'))
-      const old = join(parent, 'app-old-' + tag)
-      const logFile = join(dir, 'update.log')
       const child = spawn(
-        join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        findExecutable('bash') || '/bin/bash',
         [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-WindowStyle',
-          'Hidden',
-          '-File',
           script,
-          '-AppDir',
           appDir,
-          '-StageDir',
           stage,
-          '-OldDir',
           old,
-          '-TempDir',
           tmp,
-          '-LogFile',
           logFile,
-          '-Port',
           String(port),
-          '-Version',
           info.latest,
         ],
-        { detached: true, stdio: 'ignore', windowsHide: true },
+        { detached: true, stdio: 'ignore' },
       )
       child.unref()
       return true
@@ -605,15 +651,38 @@ async function api(action, b) {
       changed()
       return b.push
     case 'pick': {
-      const script =
-        '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.FolderBrowserDialog; if($f.ShowDialog() -eq "OK"){$f.SelectedPath}'
-      return (
-        await promisify(execFile)(
-          'powershell.exe',
-          ['-NoProfile', '-STA', '-Command', script],
-          { windowsHide: true },
-        )
-      ).stdout.trim()
+      if (isWindows) {
+        const script =
+          '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.FolderBrowserDialog; if($f.ShowDialog() -eq "OK"){$f.SelectedPath}'
+        return (
+          await promisify(execFile)(
+            'powershell.exe',
+            ['-NoProfile', '-STA', '-Command', script],
+            { windowsHide: true },
+          )
+        ).stdout.trim()
+      }
+      if (isMac) {
+        const script =
+          'POSIX path of (choose folder with prompt "Выберите папку проекта")'
+        return (
+          await promisify(execFile)('osascript', ['-e', script])
+        ).stdout.trim()
+      }
+      for (const [name, args] of [
+        ['zenity', ['--file-selection', '--directory', '--title=Выберите папку проекта']],
+        ['kdialog', ['--getexistingdirectory', '.', '--title', 'Выберите папку проекта']],
+      ]) {
+        const program = findExecutable(name)
+        if (!program) continue
+        try {
+          const result = await promisify(execFile)(program, args)
+          return result.stdout.trim()
+        } catch {}
+      }
+      throw Error(
+        'Не найдена программа выбора папки. Установи zenity или введи путь вручную.',
+      )
     }
     case 'project': {
       const p = project(b.path)

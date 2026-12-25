@@ -1361,7 +1361,7 @@ async function act(a, k, node) {
     case 'project':
       return modal(
         'Добавить проект',
-        '<input name="path" required placeholder="S:\\MyProject">' +
+        '<input name="path" required placeholder="Путь к папке проекта">' +
           btn('pick', 'Выбрать папку', 'folder-open') +
           '<button class="primary">Добавить</button>',
         async (f) => {

@@ -2,8 +2,7 @@ import './runtime.mjs'
 import { spawn, execFile } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
-import { join } from 'node:path'
-import { homedir } from 'node:os'
+import { claudePath, codexCommand } from './paths.mjs'
 
 function remaining(used, reset) {
   if (!Number.isFinite(used) || used < 0) return null
@@ -39,7 +38,7 @@ export function claudeWindows(text) {
 
 async function claude() {
   const { stdout } = await promisify(execFile)(
-    process.env.FORGE_CLAUDE || join(homedir(), '.local/bin/claude.exe'),
+    claudePath(),
     ['-p', '/usage', '--no-session-persistence', '--output-format', 'json'],
     { windowsHide: true, timeout: 20000 },
   )
@@ -48,15 +47,10 @@ async function claude() {
 
 function codex() {
   return new Promise((resolve, reject) => {
+    const codex = codexCommand()
     const child = spawn(
-      process.execPath,
-      [
-        process.env.FORGE_CODEX || join(
-          process.env.APPDATA,
-          'npm/node_modules/@openai/codex/bin/codex.js',
-        ),
-        'app-server',
-      ],
+      codex.program,
+      [...codex.args, 'app-server'],
       { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
     )
     const send = (obj) => child.stdin.write(JSON.stringify(obj) + '\n')

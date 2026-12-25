@@ -4,9 +4,10 @@ import { execFileSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { join, resolve } from 'node:path'
+import { isWindows, dataDir, findExecutable } from './paths.mjs'
 import { MODEL, MODEL_URL, modelReady } from './speech.mjs'
 
-const root = join(resolve(process.env.FORGE_DATA || join(process.env.LOCALAPPDATA, 'Forge')), 'models')
+const root = join(dataDir(), 'models')
 const target = join(root, MODEL)
 if (modelReady(target)) {
   console.log('Модель уже установлена:', target)
@@ -33,8 +34,12 @@ try {
   await pipeline(body, createWriteStream(archive))
   console.log('\nРаспаковка…')
   // Системный tar Windows: tar из Git принимает «C:» за адрес удалённой машины.
-  const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
-  execFileSync(tar, ['-xjf', archive, '-C', temp], { stdio: 'inherit' })
+  if (!isWindows && !findExecutable('bzip2'))
+    throw Error('Не найдена программа bzip2. Установите её: sudo apt install bzip2')
+  const tar = isWindows
+    ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+    : 'tar'
+  execFileSync(tar, ['-xjf', archive, '-C', temp], { stdio: 'inherit', windowsHide: true })
   const unpacked = join(temp, MODEL_URL.split('/').pop().replace('.tar.bz2', ''))
   if (!modelReady(unpacked)) throw Error('В архиве нет файлов модели')
   rmSync(target, { recursive: true, force: true })

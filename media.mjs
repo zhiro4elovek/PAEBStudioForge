@@ -5,6 +5,7 @@ import { randomUUID as uuid, createHash } from 'node:crypto'
 import { join, resolve, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { revealCommand } from './paths.mjs'
 import { execFile } from 'node:child_process'
 import {
   mkdirSync,
@@ -184,10 +185,11 @@ export function createMedia(db, dir) {
       (p) => p && statSync(p, { throwIfNoEntry: false })?.isFile(),
     )
     if (!path) throw Error('Файл удалён')
+    const cmd = revealCommand(path, open)
     execFile(
-      'explorer.exe',
-      [open ? `"${path}"` : `/select,"${path}"`],
-      { windowsHide: true, windowsVerbatimArguments: true },
+      cmd.program,
+      cmd.args,
+      { windowsHide: true, windowsVerbatimArguments: !!cmd.verbatim },
       () => {},
     )
     return true

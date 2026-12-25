@@ -1,9 +1,11 @@
 import { createRequire } from 'node:module'
-const sherpa = createRequire(import.meta.url)('forge-tts-win/sherpa-onnx.node')
+const tts = process.platform === 'win32' ? 'forge-tts-win' : 'forge-tts-linux'
+const sherpa = createRequire(import.meta.url)(tts + '/sherpa-onnx.node')
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { findExecutable } from './paths.mjs'
 
 const root = process.argv[2]
 const name = 'vits-piper-ru_RU-irina-medium'
@@ -23,6 +25,8 @@ async function install() {
       throw Error('Контрольная сумма архива не совпадает')
     const file = join(tmp, 'voice.tar.bz2')
     writeFileSync(file, data)
+    if (process.platform !== 'win32' && !findExecutable('bzip2'))
+      throw Error('Не найдена программа bzip2. Установите её: sudo apt install bzip2')
     execFileSync('tar', ['-xf', file, '-C', tmp], { windowsHide: true })
     if (!existsSync(model)) renameSync(join(tmp, name), dir)
   } finally {
