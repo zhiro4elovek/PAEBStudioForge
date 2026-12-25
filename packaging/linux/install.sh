@@ -160,10 +160,19 @@ for name in forge-stop forge-login forge-voice forge-telegram forge-telegram-sta
   ln -sf "$APP/bin/forge" "$bin/$name"
 done
 
+desktop_quote() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//\`/\\\`}"
+  s="${s//\$/\\\$}"
+  s="${s//%/%%}"
+  printf '"%s"' "$s"
+}
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$apps"
 desktop="$apps/forge.desktop"
-printf '[Desktop Entry]\nType=Application\nName=Forge\nComment=Forge: Codex, Claude Code и Pi\nExec="%s" open\nPath=%s\nTerminal=false\nCategories=Development;\n' "$APP/bin/forge" "$APP" >"$desktop"
+printf '[Desktop Entry]\nType=Application\nName=Forge\nComment=Forge: Codex, Claude Code и Pi\nExec=%s open\nPath=%s\nTerminal=false\nCategories=Development;\n' "$(desktop_quote "$APP/bin/forge")" "$APP" >"$desktop"
 chmod +x "$desktop"
 if command -v xdg-user-dir >/dev/null 2>&1; then
   desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"

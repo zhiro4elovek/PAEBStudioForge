@@ -1035,7 +1035,12 @@ async function setup() {
         `Set sh = CreateObject("WScript.Shell")\r\nsh.CurrentDirectory = "${q(here)}"\r\nsh.Run """${q(process.execPath)}"" ""${q(join(here, 'launch.mjs'))}"" --no-browser", 0, False\r\n`,
       )
     } else {
-      const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'"
+      const q = (s) =>
+        '"' +
+        String(s)
+          .replace(/([\\"`$])/g, '\\$1')
+          .replace(/%/g, '%%') +
+        '"'
       writeFileSync(
         startup,
         `[Desktop Entry]\nType=Application\nName=Forge\nComment=Forge server and Telegram bot\nExec=${q(process.execPath)} ${q(join(here, 'launch.mjs'))} --no-browser\nPath=${here}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n`,
