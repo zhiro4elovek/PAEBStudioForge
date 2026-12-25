@@ -24,7 +24,7 @@ try {
   if ($LASTEXITCODE) { throw 'Launcher compilation failed' }
   Copy-Item "$root\Forge.exe" . -Force -ErrorAction Continue
   [IO.Compression.ZipFile]::CreateFromDirectory("$temp\bundle","$temp\bundle.zip")
-  & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /optimize+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$temp\bundle.zip,bundle" "/out:$temp\$name" packaging\Setup.cs
+  & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /optimize+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/resource:$temp\bundle.zip,bundle" "/win32manifest:packaging\Setup.manifest" "/out:$temp\$name" packaging\Setup.cs
   if ($LASTEXITCODE) { throw 'Compilation failed' }
   Copy-Item "$temp\$name" $dist -Force
   $hash = (Get-FileHash "$dist\$name").Hash.ToLower()
