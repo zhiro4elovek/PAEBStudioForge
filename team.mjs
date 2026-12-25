@@ -28,7 +28,7 @@ function parsePlan(plan, keys, cwd) {
   if (/(?:^|\n)SOLO\s*$/.test(plan)) return {tasks:[], missing:[]}
   for (const raw of plan.split(/\r?\n/)) {
     const line = raw.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '')
-    const match = line.match(/^(?:исполнитель\s+|агент\s+)?\**([A-DАВС])\**\s*[:：–—-]\**\s*(.*)$/i)
+    const match = line.match(/^(?:исполнитель\s+|агент\s+)?\**([A-Z]{1,2}|[АВС])\**\s*[:：–—-]\**\s*(.*)$/i)
     if (!match) continue
     const letter = match[1].toUpperCase()
     const key = ({А:'A',В:'B',С:'C'})[letter] || letter
@@ -79,11 +79,18 @@ const legacy = new Map([
   ['cascade', 'nemotron-cascade-3'],
 ])
 
+export const TEAM_MAX = 30
+export function teamKeys(count) {
+  const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
+  const keys = letters.slice(0, Math.min(count, letters.length))
+  for (let i = 0; keys.length < count; i++) keys.push('A' + letters[i])
+  return keys
+}
 export function resolveTeam(value, models, lookup) {
   if (legacy.has(value))
     value = Array(2).fill({agent:'Pi', provider:value, model:legacy.get(value)})
-  if (!Array.isArray(value) || value.length < 1 || value.length > 4)
-    throw Error('Выбери от 1 до 4 исполнителей')
+  if (!Array.isArray(value) || value.length < 1 || value.length > TEAM_MAX)
+    throw Error('Выбери от 1 до ' + TEAM_MAX + ' исполнителей')
   return value.map(m => resolveMember(m, models, lookup, 'Модель исполнителя недоступна. Обнови настройки гибрида.'))
 }
 
@@ -172,7 +179,7 @@ export function runTeam(options, launch = run) {
     ? 'Создавать Git worktree вправе только ведущий. Следуй его указаниям о рабочей папке. ' + common
     : denied
   const members = team
-  const keys = 'ABCD'.slice(0, members.length).split('')
+  const keys = teamKeys(members.length)
   let round = 0
   const sessions = new Map()
   const crew = stepper({...options, meter:(slot, phase, actor) =>

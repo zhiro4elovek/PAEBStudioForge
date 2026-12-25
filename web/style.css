@@ -552,6 +552,7 @@ textarea::placeholder, input::placeholder {
   margin: 0;
 }
 dialog:has(#usagePanel), dialog:has(textarea) { width:min(660px,96vw); }
+dialog:has(#quantity) { width:min(720px,96vw); }
 #usagePanel { overflow:auto; max-height:54vh; }
 #usagePanel table { width:100%; font-size:13px; border-collapse:collapse; font-variant-numeric:tabular-nums; }
 #usagePanel :is(th,td) { padding:9px 6px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
@@ -648,6 +649,7 @@ form #tabs button {
 @media (max-width: 470px) {
   dialog { padding: 16px; }
   form #tabs button { flex-direction: column; padding: 7px 2px; }
+  #roster .teamGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 form label > select {
   margin-top: 5px;
@@ -1272,12 +1274,23 @@ article .shot {
 .count span { min-width:22px; text-align:center; font-variant-numeric:tabular-nums; }
 .count button, .seat > button { padding:5px; justify-content:center; }
 #addSeat { color:#92e1bc; font-size:13px; padding:3px 0; justify-self:start; }
-#quantity button { justify-content:center; background-color:#ffffff08; }
+#quantity input[type=range] { flex:1; width:auto; padding:0; cursor:pointer; accent-color:#92e1bc; }
+#quantity output { min-width:52px; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
 #roster { display:grid; gap:9px; min-width:0; }
 #roster:empty { display:none; }
-#roster label { min-width:0; }
-#roster button { color:#92e1bc; font-size:13px; padding:3px 0; }
-#roster select:focus { border-color:#92e1bc; }
+#roster .teamGrid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
+#roster .teamCard { display:flex; align-items:center; gap:8px; min-width:0; padding:7px 9px; color:inherit; background:#ffffff08; text-align:left; }
+#roster .teamCard[aria-pressed="true"] { color:#92e1bc; background:#1c392e; box-shadow:inset 0 0 0 1px #365d4d; }
+#roster .teamNum { flex:none; display:grid; place-items:center; min-width:20px; height:20px; padding:0 4px; border-radius:6px; background:#ffffff14; font-size:12px; font-variant-numeric:tabular-nums; }
+#roster .teamModel { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#roster .copyFirst { color:#92e1bc; font-size:13px; padding:3px 0; justify-self:start; }
+#roster .modelPicker { border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+#roster .modelPickerTitle { font-size:12px; color:var(--muted); margin-bottom:4px; }
+#roster .modelGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; }
+#roster .modelGrid:empty { display:none; }
+#roster .modelGroup { grid-column:1/-1; font-size:12px; color:var(--muted); padding-top:2px; }
+#roster .modelTile { padding:7px 9px; text-align:left; font-size:13px; color:var(--muted); background:#ffffff08; overflow-wrap:anywhere; }
+#roster .modelTile[aria-pressed="true"] { color:#92e1bc; background:#1c392e; box-shadow:inset 0 0 0 1px #365d4d; }
 #worktreeBox { padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
 #worktreeBox label { display:flex; align-items:center; gap:8px; color:inherit; }
 #worktreeBox small { display:block; margin-top:5px; }

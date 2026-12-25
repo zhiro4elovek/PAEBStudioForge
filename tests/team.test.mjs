@@ -278,7 +278,7 @@ test('mixed teams preserve order, isolate profile credentials and enforce count'
   const custom = {agent:'Pi', provider:'custom', model:'my-model'}
   const models = [pi, {...custom,url:'http://localhost'}]
   const members = [pi, {agent:'Codex',model:''}, custom, {agent:'Claude',model:'sonnet'}]
-  for (const invalid of [[], [...members,pi], [{...pi,model:'missing'}], [{agent:'Claude',model:'--help'}]])
+  for (const invalid of [[], Array(31).fill(pi), [{...pi,model:'missing'}], [{agent:'Claude',model:'--help'}]])
     assert.throws(()=>resolveTeam(invalid,models))
   assert.equal(resolveTeam('cascade',models).length,2)
   for (let count=1; count<=4; count++) {
@@ -293,6 +293,27 @@ test('mixed teams preserve order, isolate profile credentials and enforce count'
     stop()
     await result
   }
+})
+
+test('thirty helpers use two-letter keys after Z', async () => {
+  const jobs = [], sessions = new Set()
+  const team = Array(30).fill(pi)
+  const keys = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','AB','AC','AD']
+  const error = await new Promise(finish => runTeam({
+    team, s:{}, cwd:'.', input:'all', finish, emit(){},
+  }, c => {
+    if (c.planning) c.emit('assistant', keys.map(k => k + ': task-' + k).join('\n'))
+    else if (c.worker) {
+      sessions.add(c.s.id)
+      jobs.push(c.input.split('\n').at(-1))
+      c.emit('assistant','done')
+    }
+    c.finish()
+  }))
+  assert.equal(error,'')
+  assert.equal(jobs.length,30)
+  assert.equal(sessions.size,30)
+  assert.deepEqual(jobs,keys.map(k => 'task-' + k))
 })
 
 test('SOLO uses no workers even with four available', async () => {

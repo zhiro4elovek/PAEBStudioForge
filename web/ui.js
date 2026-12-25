@@ -206,7 +206,7 @@ async function loadUsage() {
     return (phases[key] || key) + (round ? ' · раунд ' + (Number(round) + 1) : '')
   }
   phases.replan = 'Исправление плана'
-  for (const key of 'ABCD') phases['recover'+key] = 'Разбор сбоя ' + key
+  for (const key of teamKeys(TEAM_MAX)) phases['recover'+key] = 'Разбор сбоя ' + key
   Object.assign(phases, {propose:'Своё мнение', summary:'Итог совета'})
   for (const n of [1,2,3]) Object.assign(phases, {['discuss'+n]:'Обсуждение ' + n,
     ['vote'+n]:'Голосование ' + n, ['draft'+n]:'Проект решения ' + n})
@@ -800,6 +800,13 @@ function pushButton() {
     ? 'Результаты приходят в Telegram. Нажми, если ты за компьютером'
     : 'Telegram молчит, пока ты за компьютером. Нажми перед уходом, чтобы результаты приходили на телефон'
 }
+const TEAM_MAX = 30
+function teamKeys(count) {
+  const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
+  const keys = letters.slice(0, Math.min(count, letters.length))
+  for (let i = 0; keys.length < count; i++) keys.push('A' + letters[i])
+  return keys
+}
 let draftTeam = null
 let worktreeGrant = null
 function selectedTeam() {
@@ -843,8 +850,9 @@ function hybrid() {
   modal('Гибрид', `
     <small>Ведущий · ${esc(leader)}</small>
     <small>Максимум помощников. Ведущий сам выбирает, кого запустить, и может работать один.</small>
-    <div class="row" id="quantity" aria-label="Максимум помощников">
-      ${['Выкл.',1,2,3,4].map((label,n) => `<button type="button" data-n="${n}">${label}</button>`).join('')}
+    <div class="row" id="quantity">
+      <input type="range" id="quantityRange" min="0" max="${TEAM_MAX}" step="1" aria-label="Максимум помощников">
+      <output id="quantityValue" for="quantityRange"></output>
     </div>
     <div id="roster"></div>
     <div id="worktreeBox">
@@ -876,6 +884,7 @@ function hybrid() {
   }
   once.onchange = worktreeNote
   const available = () => Object.values(groups).flat()
+  let picker = -1
   function hint() {
     const chosen = slots.slice(0,count)
     const invalid = chosen.length !== count || chosen.some(m => !m || !available().some(x => memberKey(x) === memberKey(m)))
@@ -892,32 +901,83 @@ function hybrid() {
     once.disabled = !count || !state.worktreeControl
     if (!count) once.checked = false
     worktreeNote()
-    for (const b of el('quantity').children)
-      b.setAttribute('aria-pressed', String(+b.dataset.n === count))
+    el('quantityRange').value = String(count)
+    el('quantityValue').textContent = count ? 'До ' + count : 'Выкл.'
+    if (picker >= count) picker = -1
     roster.replaceChildren()
-    for (let i = 0; i < count; i++) {
-      if (!slots[i]) slots[i] = slots[0] || first || null
-      const label = document.createElement('label')
-      label.textContent = 'Исполнитель ' + (i+1)
-      const select = modelSelect(groups, slots[i])
-      select.onchange = () => {
-        slots[i] = available().find(m => memberKey(m) === select.value) || null
-        hint()
+    if (count) {
+      const team = document.createElement('div')
+      team.className = 'teamGrid'
+      for (let i = 0; i < count; i++) {
+        if (!slots[i]) slots[i] = slots[0] || first || null
+        const chosen = slots[i]
+        const known = chosen && available().find(x => memberKey(x) === memberKey(chosen))
+        const card = document.createElement('button')
+        card.type = 'button'
+        card.className = 'teamCard'
+        card.title = 'Выбрать модель для исполнителя ' + (i + 1)
+        card.setAttribute('aria-pressed', String(picker === i))
+        const num = document.createElement('span')
+        num.className = 'teamNum'
+        num.textContent = i + 1
+        const name = document.createElement('span')
+        name.className = 'teamModel'
+        name.textContent = known ? known.label : chosen ? chosen.model || chosen.agent : 'Выбери модель'
+        card.append(num, name)
+        card.onclick = () => { picker = picker === i ? -1 : i; draw() }
+        team.append(card)
       }
-      label.append(select)
-      roster.append(label)
+      roster.append(team)
+      if (picker >= 0) {
+        const chosen = slots[picker]
+        const panel = document.createElement('div')
+        panel.className = 'modelPicker'
+        const caption = document.createElement('div')
+        caption.className = 'modelPickerTitle'
+        caption.textContent = 'Модель для исполнителя ' + (picker + 1)
+        const grid = document.createElement('div')
+        grid.className = 'modelGrid'
+        for (const [name, models] of Object.entries(groups)) {
+          if (!models.length) continue
+          const title = document.createElement('div')
+          title.className = 'modelGroup'
+          title.textContent = name
+          grid.append(title)
+          for (const m of models) {
+            const tile = document.createElement('button')
+            tile.type = 'button'
+            tile.className = 'modelTile'
+            tile.textContent = m.label
+            tile.title = m.label
+            tile.setAttribute('aria-pressed', String(!!chosen && memberKey(m) === memberKey(chosen)))
+            tile.onclick = () => {
+              slots[picker] = available().find(x => memberKey(x) === memberKey(m)) || m
+              picker = -1
+              draw()
+            }
+            grid.append(tile)
+          }
+        }
+        panel.append(caption, grid)
+        roster.append(panel)
+      }
     }
     if (count > 1) {
       const copy = document.createElement('button')
       copy.type = 'button'
+      copy.className = 'copyFirst'
       copy.textContent = 'Первую модель всем'
-      copy.onclick = () => { if (slots[0]) { slots.fill(slots[0],1,count); draw() } }
+      copy.onclick = () => { if (slots[0]) { slots.fill(slots[0],1,count); picker = -1; draw() } }
       roster.append(copy)
     }
     hint()
   }
-  el('quantity').onclick = e => {
-    if (e.target.dataset.n !== undefined) { count = +e.target.dataset.n; draw() }
+  el('quantityRange').oninput = e => {
+    const next = +e.target.value
+    if (next === count) return
+    count = next
+    picker = -1
+    draw()
   }
   draw()
   loadGroups(groups, () => roster.isConnected && draw())
