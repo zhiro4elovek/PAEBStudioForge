@@ -1615,10 +1615,12 @@ body:not(.collapsed) #viewer:not(.wide) {
 .dMsg button { color:var(--pale); padding:3px 0; font-size:13px; }
 .dMsg.result small { color:#89dcaf; }
 .dMsg.error,#dispatchToggle.recording,.dEntry [data-mode=recording] { color:#ff897c; }
-.dEntry { margin:0 12px 14px; padding:7px; background:var(--raised); border:1px solid var(--edge); border-radius:14px; }
+.dEntry { margin:0 12px 14px; padding:7px; background:var(--raised); border:1px solid var(--edge); border-radius:14px; align-items:flex-end; }
 .dEntry:focus-within { border-color:#ff975c77; }
-.dEntry textarea { min-width:0; font-size:14px; }
+.dEntry textarea { min-width:0; font-size:16px; line-height:1.5; max-height:none; scrollbar-width:auto; }
+.dEntry button { flex:none; }
 .dEntry button:last-child { background:var(--copper); color:#201610; border-radius:50%; }
+#dispatcher .dFeed { scrollbar-width:auto; }
 @container (max-width: 840px) { #dispatchToggle span {display:none;} }
 
 

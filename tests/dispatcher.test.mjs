@@ -36,11 +36,41 @@ test(
           if(ctx.request==='fresh') delta='history: '+ctx.history.length
           if(ctx.request==='continue')
             delta=JSON.stringify({actions:[{op:'send',id:ctx.history.findLast(r=>r.sid).sid,text:'next'}]})
+          if(ctx.request==='chain')
+            delta=JSON.stringify({actions:[{op:'chain',steps:[
+              {project:ctx.project,agent:'Codex',text:'stage one'},
+              {project:ctx.project,agent:'Codex',text:'stage two'},
+            ]}]})
+          if(ctx.request==='chainfail')
+            delta=JSON.stringify({actions:[{op:'chain',steps:[
+              {project:ctx.project,agent:'Codex',text:'stage three'},
+              {project:'nope',agent:'Codex',text:'stage four'},
+            ]}]})
+          if(ctx.request==='hybrid')
+            delta=JSON.stringify({actions:[{op:'new',project:ctx.project,agent:'Codex',model:'lead',text:'hybrid task',team:[{agent:'Codex',model:'helper',count:2}]}]})
+          if(ctx.request==='hybridempty')
+            delta=JSON.stringify({actions:[{op:'new',project:ctx.project,agent:'Codex',text:'',team:[{agent:'Codex',model:'helper'}]}]})
           if(ctx.request==='invalid')
             delta=JSON.stringify({actions:[{op:'delete',id:ctx.history.at(-1).sid}]})
           send({method:'item/agentMessage/delta',params:{delta:'Checking…'}})
           send({method:'item/completed',params:{item:{type:'agentMessage',phase:'final_answer',text:delta}}})
         }
+        if(params.model==='helper') return setTimeout(()=>{
+          send({method:'item/agentMessage/delta',params:{delta:'helper report'}})
+          send({method:'turn/completed',params:{turn:{status:'completed'}}})
+        },50)
+        if(params.model==='lead' && input.includes('Этап 1. Проанализируй')) return setTimeout(()=>{
+          send({method:'item/agentMessage/delta',params:{delta:'FORGE_TASKS\\nA: helper task'}})
+          send({method:'turn/completed',params:{turn:{status:'completed'}}})
+        },50)
+        if(params.model==='lead' && input.includes('helper report')) return setTimeout(()=>{
+          send({method:'item/agentMessage/delta',params:{delta:'hybrid finished'}})
+          send({method:'turn/completed',params:{turn:{status:'completed'}}})
+        },50)
+        if(input.startsWith('stage')) return setTimeout(()=>{
+          send({method:'item/agentMessage/delta',params:{delta}})
+          send({method:'turn/completed',params:{turn:{status:'completed'}}})
+        },200)
         if(input.endsWith('next')) return setTimeout(()=>{
           send({method:'item/agentMessage/delta',params:{delta}})
           send({method:'turn/completed',params:{turn:{status:'completed'}}})
@@ -136,5 +166,61 @@ test(
     assert.deepEqual((await api('state')).projects,before.projects)
     assert.equal((await api('state')).sessions[0].id,id)
     assert.equal((await api('state')).sessions.length, 1)
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    async function waitFor(check, label) {
+      for (let n = 0; n < 200; n++) {
+        const log = await api('dispatch')
+        if (check(log)) return log
+        await sleep(50)
+      }
+      throw Error('Timeout: ' + label)
+    }
+    await api('dispatch',{op:'send',agent:'Codex',project,text:'chain'})
+    const done = await waitFor((x) =>
+      x.rows.some((r) => r.body === 'Цепочка завершена'), 'chain done')
+    assert.ok(!done.rows.some((r) => r.role === 'error'), JSON.stringify(done))
+    assert.equal(done.chain, null)
+    const after = (await api('state')).sessions
+    assert.equal(after.length, 3)
+    const fresh = after.filter((s) => s.id !== id)
+    const texts = []
+    for (const s of fresh) {
+      const h = await api('history', { id: s.id })
+      texts.push(h.find((m) => m.role === 'user').body)
+    }
+    assert.deepEqual(texts.sort(), ['stage one', 'stage two'])
+    assert.equal(
+      done.rows.filter((r) => r.role === 'result' && fresh.some((s) => s.id === r.sid)).length,
+      2,
+    )
+    await api('dispatch',{op:'send',agent:'Codex',project,text:'chainfail'})
+    const failed = await waitFor((x) =>
+      x.rows.some((r) => r.body.startsWith('Цепочка остановлена')), 'chain fail')
+    assert.equal(failed.chain, null)
+    await sleep(400)
+    const end = await api('state')
+    assert.equal(end.sessions.length, 4)
+    const last = end.sessions.find((s) =>
+      !after.some((x) => x.id === s.id))
+    assert.equal(
+      (await api('history', { id: last.id })).find((m) => m.role === 'user').body,
+      'stage three',
+    )
+    await api('dispatch',{op:'send',agent:'Codex',project,text:'hybrid'})
+    await waitFor((x) =>
+      x.rows.some((r) => r.role === 'result' && r.body === 'hybrid finished'), 'hybrid done')
+    const hybrid = end.sessions.length
+    const state = await api('state')
+    assert.equal(state.sessions.length, hybrid + 1)
+    const chat = state.sessions.find((s) => s.title === 'hybrid task')
+    assert.ok(chat, JSON.stringify(state.sessions.map((s) => s.title)))
+    const h = await api('history', { id: chat.id })
+    const tools = h.filter((m) => m.role === 'tool').map((m) => m.body)
+    assert.ok(tools.some((b) => b.includes('Доступно помощников: 2')), tools.join('\n'))
+    assert.ok(tools.some((b) => b.includes('helper report')), tools.join('\n'))
+    await api('dispatch',{op:'send',agent:'Codex',project,text:'hybridempty'})
+    await waitFor((x) =>
+      x.rows.some((r) => r.role === 'error' && r.body.includes('Гибрид и совет запускаются')), 'hybrid empty')
+    assert.equal((await api('state')).sessions.length, hybrid + 1)
   },
 )

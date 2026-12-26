@@ -40,6 +40,7 @@
     level = box.querySelector('select:last-child')
   let choice = box.querySelector('select'),
     busy = false,
+    chain = null,
     pending = false,
     conversation,
     seq = 0,
@@ -93,6 +94,12 @@
     draw()
     loadGroups(groups, draw)
   }
+  function grow() {
+    // Поле ввода растёт по тексту до 45% высоты окна Диспетчера.
+    const limit = Math.max(96, Math.round(box.clientHeight * 0.45))
+    input.style.height = 'auto'
+    input.style.height = Math.min(input.scrollHeight, limit) + 'px'
+  }
   const pos = JSON.parse(localStorage.dispatchRect || '{}')
   function place(x, y) {
     box.style.left =
@@ -109,11 +116,15 @@
     box.style.width = pos.width + 'px'
     box.style.height = pos.height + 'px'
   }
-  new ResizeObserver(saveRect).observe(box)
+  new ResizeObserver(() => {
+    saveRect()
+    grow()
+  }).observe(box)
   window.addEventListener('resize', () => {
     if (!box.hidden) {
       place(box.offsetLeft, box.offsetTop)
       saveRect()
+      grow()
     }
   })
   grip.onpointerdown = (e) => {
@@ -163,6 +174,7 @@
     toggle.classList.remove('unread')
     catalogs()
     refresh(true)
+    grow()
     input.focus()
   }
   function render(bottom = false) {
@@ -228,13 +240,25 @@
     }
     if (bottom || near) feed.scrollTop = feed.scrollHeight
   }
+  function stopping() {
+    return busy || (!input.value.trim() && !!chain)
+  }
   function controls() {
+    const stop = stopping()
     clear.disabled = pending
     send.disabled = pending
-    send.title = busy ? 'Остановить диспетчера' : 'Отправить'
-    send.innerHTML = icon(busy ? 'square' : 'arrow-up')
-    status.textContent = busy ? 'В работе' : ''
-    toggle.classList.toggle('working', busy)
+    send.title = busy
+      ? 'Остановить диспетчера'
+      : chain
+        ? 'Остановить очередь'
+        : 'Отправить'
+    send.innerHTML = icon(stop || (chain && !input.value.trim()) ? 'square' : 'arrow-up')
+    status.textContent = busy
+      ? 'В работе'
+      : chain
+        ? `Этап ${chain.index} из ${chain.total}`
+        : ''
+    toggle.classList.toggle('working', busy || !!chain)
   }
   function apply(data, bottom) {
     if (conversation !== data.conversation) {
@@ -248,6 +272,7 @@
       feed.replaceChildren()
     }
     busy = data.busy
+    chain = data.chain || null
     controls()
     const last = data.rows.at(-1)?.id || 0
     if (box.hidden && last > Number(localStorage.dispatchSeen || 0))
@@ -268,7 +293,7 @@
   }
   send.onclick = async () => {
     const text = input.value.trim(),
-      stop = busy
+      stop = stopping()
     if (pending || (!stop && !text)) return
     pending = true
     controls()
@@ -282,7 +307,10 @@
         ...selected,
         effort: level.value,
       })
-      if (!stop && input.value.trim() === text) input.value = ''
+      if (!stop && input.value.trim() === text) {
+        input.value = ''
+        grow()
+      }
       await refresh(true)
     } catch (e) {
       warn(e)
@@ -292,12 +320,17 @@
       input.focus()
     }
   }
+  input.addEventListener('input', () => {
+    grow()
+    controls()
+  })
   input.onkeydown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
       if (!busy) send.click()
     }
   }
+  grow()
   record.onclick = () => mic().catch(warn)
   record.oncontextmenu = (e) => {
     e.preventDefault()
@@ -310,6 +343,7 @@
       // Новый текст идёт в конец с новой строки, старый текст остаётся.
       input.value = input.value.trim() ? input.value.replace(/\s*$/, '\n') + text : text
       input.setSelectionRange(input.value.length, input.value.length)
+      grow()
       input.scrollTop = input.scrollHeight
       if (!box.hidden) input.focus()
     },
