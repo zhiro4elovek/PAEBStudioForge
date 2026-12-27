@@ -17,7 +17,7 @@ $latest = Join-Path $dist 'latest.json'
 foreach ($old in @($upd, $linUpd, $linSetup, "$linSetup.sha256")) {
   if (Test-Path $old) { Remove-Item $old -Force }
 }
-$mods = 'agents','council','dispatcher','document','launch','limits','media','paths','runtime','reader','reader-worker','server','speech-model','speech-worker','speech','team','telegram'
+$mods = 'agents','council','dispatcher','document','history','launch','limits','media','paths','runtime','reader','reader-worker','server','speech-model','speech-worker','speech','team','telegram'
 $temp = Join-Path $env:TEMP ("forge-update-" + [guid]::NewGuid())
 $linTemp = Join-Path $env:TEMP ("forge-linux-update-" + [guid]::NewGuid())
 $setupTemp = Join-Path $env:TEMP ("forge-linux-setup-" + [guid]::NewGuid())

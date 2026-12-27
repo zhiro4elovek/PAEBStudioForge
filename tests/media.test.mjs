@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { resolve, join } from 'node:path'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { candidates, createMedia } from '../media.mjs'
 
 test('finds media paths in agent text', () => {
@@ -79,4 +79,60 @@ test('registers files once per turn and serves ranges', async (t) => {
   r = await fetch(base + video)
   assert.equal(r.status, 404)
   await r.arrayBuffer()
+})
+
+test('serves HTML pages in a sandbox with files from the project only', async (t) => {
+  const dir = resolve('tests/tmp', randomUUID())
+  const root = join(dir, 'project')
+  mkdirSync(join(root, 'my site'), { recursive: true })
+  mkdirSync(join(root, '.git'))
+  writeFileSync(
+    join(root, 'my site', 'index.html'),
+    '<!doctype html><head><title>Тест</title></head><script src="/app.js"></script><a href="//x.y/z">',
+  )
+  writeFileSync(join(root, 'my site', 'app.js'), 'ok')
+  writeFileSync(join(root, 'style.css'), 'a{}')
+  writeFileSync(join(root, '.env'), 'secret')
+  writeFileSync(join(root, '.git', 'x.json'), '{}')
+  writeFileSync(join(root, 'key.pem'), 'secret')
+  writeFileSync(join(dir, 'outside.js'), 'secret')
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  const media = createMedia(db, dir)
+  const [page] = media.turn().text('Готово: `my site/index.html`', root)
+  assert.equal(page.mime, 'text/html')
+
+  const server = createServer((req, res) => {
+    const [, id, , rest] = /^\/page\/([^/]+)(\/(.*))?$/.exec(req.url)
+    media.page(req, res, id, rest)
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port + '/page/' + page.id
+  let r = await fetch(base)
+  assert.equal(r.url, base + '/my%20site/index.html')
+  const csp = r.headers.get('content-security-policy')
+  assert.match(csp, /^sandbox /)
+  assert.doesNotMatch(csp, /same-origin/)
+  const html = await r.text()
+  assert.ok(html.includes('Тест') && html.includes('href="//x.y/z"'))
+  assert.ok(html.includes(`src="/page/${page.id}/my%20site/app.js"`))
+  for (const [path, status] of [
+    ['my%20site/app.js', 200],
+    ['style.css', 200],
+    ['.env', 404],
+    ['.git/x.json', 404],
+    ['key.pem', 404],
+    ['..%2foutside.js', 404],
+    ['..%5coutside.js', 404],
+    ['none.js', 404],
+  ]) {
+    r = await fetch(base + '/' + path)
+    assert.equal(r.status, status, path)
+    await r.arrayBuffer()
+  }
+  // Удаление чата не трогает исходную страницу.
+  media.forget([page.id])
+  assert.equal((await fetch(base)).status, 404)
+  assert.ok(existsSync(join(root, 'my site', 'index.html')))
 })

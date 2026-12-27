@@ -45,10 +45,11 @@ export function createDispatcher({
   let task
   let chain = null
   function post(role, body, sid = null) {
-    sql('INSERT INTO dispatch_log(role,body,sid) VALUES(?,?,?)').run(
+    sql('INSERT INTO dispatch_log(role,body,sid,time) VALUES(?,?,?,?)').run(
       role,
       body,
       sid,
+      Date.now(),
     )
     broadcast({ dispatch: true })
   }

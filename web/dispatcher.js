@@ -3,6 +3,7 @@
   warn,
   icon,
   markdown,
+  sentTime,
   reader,
   modelGroups,
   loadGroups,
@@ -216,6 +217,7 @@
         result: 'Завершено',
         error: 'Ошибка',
       }[r.role]
+      if (r.time) name.append(' · ', sentTime(r.time))
       node.append(name)
       if (r.sid) {
         const link = document.createElement('button')

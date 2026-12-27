@@ -29,6 +29,8 @@ let state,
   onlyActive = localStorage.onlyActive === '1'
 let pngs = [],
   rows = [],
+  older = false,
+  seen = 0,
   drafts = new Map(),
   folded = new Set(),
   generation = 0,
@@ -373,10 +375,26 @@ function markdown(node, body, local = false) {
         a.title = link.path
         a.onclick = (event) => {
           event.preventDefault()
-          viewDocument(raw, link)
+          if (link.type === 'page') viewLinkedPage(raw)
+          else viewDocument(raw, link)
         }
       }
     }
+}
+// Сегодня — только часы и минуты, раньше — ещё и дата. Полное время в подсказке.
+function sentTime(time) {
+  const node = document.createElement('time')
+  const date = new Date(time),
+    now = new Date()
+  const options = { hour: '2-digit', minute: '2-digit' }
+  if (date.toDateString() !== now.toDateString())
+    Object.assign(options, { day: 'numeric', month: 'short' })
+  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric'
+  node.className = 'sent'
+  node.dateTime = date.toISOString()
+  node.title = date.toLocaleString('ru-RU')
+  node.textContent = date.toLocaleString('ru-RU', options)
+  return node
 }
 function paint(r) {
   const node = document.createElement('div')
@@ -402,6 +420,8 @@ function paint(r) {
     node.innerHTML =
       k === 'audio'
         ? `<div class="clip">${btn('view', m.name, 'music', r.id)}<audio controls preload="metadata" src="${src}"></audio></div>`
+        : k === 'page'
+        ? `<div class="clip">${btn('view', m.name, 'globe', r.id)}</div>`
         : `<button class="thumb" data-act="view" data-key="${r.id}" title="${esc(m.name)}">${
             k === 'video'
               ? `<video src="${src}#t=0.1" preload="metadata" muted></video>${icon('play')}`
@@ -422,6 +442,7 @@ function paint(r) {
       )
   }
   if (r.body && ['assistant','user'].includes(r.role)) reader.attach(node)
+  if (r.time && ['assistant','user','error'].includes(r.role)) node.append(sentTime(r.time))
   return node
 }
 // Внутри хода сворачиваем только соседние действия инструментов.
@@ -461,6 +482,11 @@ function fold(key, cls, summaryHtml, children) {
   d.append(body)
   return d
 }
+function loading() {
+  const n = document.createElement('small')
+  n.textContent = 'Загрузка…'
+  return n
+}
 function pre(text) {
   const p = document.createElement('pre')
   p.textContent = text
@@ -481,6 +507,10 @@ function steps(rows) {
   for (const r of rows) {
     if (r.role !== 'tool') {
       top.push({ kind: 'message', r })
+      continue
+    }
+    if (r.lazy) {
+      top.push({ kind: 'lazy', r })
       continue
     }
     const t = parseTool(r)
@@ -522,6 +552,10 @@ function count(items) {
   let tools = 0,
     agents = 0
   for (const i of items) {
+    if (i.kind === 'lazy') {
+      tools += i.r.tools
+      agents += i.r.agents
+    }
     if (i.kind === 'call') tools++
     if (i.kind === 'agent') {
       agents++
@@ -539,6 +573,7 @@ function plural(n, one, few, many) {
     : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many)
 }
 function paintStep(i, running) {
+  if (i.kind === 'lazy') return loading()
   if (i.kind === 'text') return note(i.text)
   if (i.kind === 'orphan')
     return fold('c' + i.r.id, 'step', '<b>Результат</b> <span>' + esc(cut(i.text)) + '</span>', [pre(i.text)])
@@ -577,32 +612,74 @@ function paintStep(i, running) {
     '<b>' + esc(i.name) + '</b> <span>' + esc(cut(gist(i.name, i.data))) + '</span> ' + mark,
     inside)
 }
-function workerCards(section, rows, running) {
-  const workers = new Map()
+// Карточка помощника хранит только сводку. События приходят после раскрытия.
+function workerCards(section, rows, running, turn) {
   const other = []
   for (const row of rows) {
-    if (row.role === 'tool' && row.body.startsWith('ForgeWorker\n')) {
-      try {
-        const event = JSON.parse(parseTool(row).data)
-        if (!workers.has(event.id)) workers.set(event.id, [])
-        workers.get(event.id).push(event)
-        continue
-      } catch {}
+    if (row.role !== 'worker') {
+      other.push(row)
+      continue
     }
-    other.push(row)
-  }
-  for (const events of workers.values()) {
-    const latest = events.at(-1)
-    const busy = ['Работает','Ожидает'].includes(latest.state)
-    const state = busy && !running ? 'Прерван' : latest.state
-    const task = events.findLast(e => e.task)?.task || ''
-    const summary = '<b>' + esc(latest.name + ' · ' + latest.model) + '</b> ' +
-      '<strong>' + esc(state) + '</strong> <span>' + esc(cut(task)) + '</span>'
-    const body = events.map(e => pre(e.task ? 'Поручение\n' + e.task :
-      e.result ? 'Результат · ' + e.state + '\n' + e.result : e.detail || e.state))
-    section.append(fold('worker-' + latest.id, 'step agent worker', summary, body))
+    const w = row.worker
+    const busy = ['Работает','Ожидает'].includes(w.state)
+    const state = busy && !running ? 'Прерван' : w.state
+    const summary = '<b>' + esc(w.name + ' · ' + w.model) + '</b> ' +
+      '<strong>' + esc(state) + '</strong> <span>' + esc(cut(w.task)) + '</span>'
+    const body = w.ready ? w.events.map(e => pre(e.task ? 'Поручение\n' + e.task :
+      e.result ? 'Результат · ' + e.state + '\n' + e.result : e.detail || e.state)) : [loading()]
+    const node = fold('worker-' + turn + '-' + w.id, 'step agent worker', summary, body)
+    if (!w.ready) node.lazy = { turn, row }
+    section.append(node)
   }
   return other
+}
+// Живое событие помощника обновляет его карточку в текущем ходе.
+function workerEvent(row) {
+  let event
+  try {
+    event = JSON.parse(parseTool(row).data)
+  } catch {
+    return
+  }
+  const from = rows.findLastIndex((r) => r.role === 'user')
+  let card = rows.findLast((r, i) => i > from && r.role === 'worker' && r.worker.id === event.id)
+  if (!card) rows.push((card = { id: row.id, role: 'worker', worker: { id: event.id } }))
+  const w = card.worker
+  Object.assign(w, { name: event.name, model: event.model, state: event.state })
+  if (event.task) w.task = event.task
+  w.events?.push({ row: row.id, ...event })
+}
+// Догружает подробности раскрытого блока и перерисовывает только его ход.
+async function loadDetails({ turn, row }) {
+  const seq = generation
+  const w = row.worker
+  if (row.loading) return
+  row.loading = true
+  if (w) w.events = []
+  try {
+    const list = await api('details', { id, turn, worker: w?.id })
+    if (seq !== generation) return
+    if (w) {
+      const last = list.at(-1)?.row || 0
+      w.events = [...list, ...w.events.filter((e) => e.row > last)]
+      w.ready = true
+    } else {
+      const start = rows.findIndex((r) => r.id === turn)
+      if (start < 0) return
+      let end = rows.findIndex((r, i) => i > start && r.role === 'user')
+      if (end < 0) end = rows.length
+      const part = rows.slice(start, end)
+      const known = new Set(part.filter((r) => !r.lazy).map((r) => r.id))
+      rows.splice(start, end - start,
+        ...[...part.filter((r) => !r.lazy), ...list.filter((r) => !known.has(r.id))]
+          .sort((a, b) => a.id - b.id))
+    }
+    const all = turns()
+    const k = all.findIndex((t) => t[0].id === turn)
+    if (k >= 0) el('t' + turn)?.replaceWith(paintTurn(all[k], k === all.length - 1))
+  } finally {
+    row.loading = false
+  }
 }
 function paintTurn(list, last) {
   const section = document.createElement('section')
@@ -619,7 +696,7 @@ function paintTurn(list, last) {
       esc(active()?.agent || agent)
     section.append(author)
   }
-  const blocks = steps(workerCards(section, rest, running))
+  const blocks = steps(workerCards(section, rest, running, list[0].id))
   for (const block of blocks) {
     if (block.kind === 'message') {
       section.append(paint(block.r))
@@ -632,12 +709,13 @@ function paintTurn(list, last) {
       c.tools && plural(c.tools, 'действие', 'действия', 'действий'),
       c.agents && plural(c.agents, 'агент', 'агента', 'агентов'),
     ].filter(Boolean)
-    section.append(
-      fold('steps' + block.r.id, 'steps',
+    const node = fold('steps' + block.r.id, 'steps',
         'Ход работы' + (parts.length ? ' · ' + parts.join(' · ') : '') +
           (inProgress ? ' <span class="mark run">· идёт…</span>' : ''),
-        items.map((i) => paintStep(i, inProgress))),
-    )
+        items.map((i) => paintStep(i, inProgress)))
+    const lazy = items.find((i) => i.kind === 'lazy')
+    if (lazy) node.lazy = { turn: list[0].id, row: lazy.r }
+    section.append(node)
   }
   return section
 }
@@ -664,16 +742,27 @@ article.addEventListener(
   (e) => {
     const key = e.target.dataset?.fold
     if (!key) return
-    if (e.target.open) opened.add(key)
-    else opened.delete(key)
+    if (e.target.open) {
+      opened.add(key)
+      if (e.target.lazy && e.target.isConnected)
+        loadDetails(e.target.lazy).catch((err) => {
+          e.target.open = false
+          warn(err)
+        })
+    } else opened.delete(key)
   },
   true,
 )
+// Предыдущие ходы догружаются сами, когда прокрутка подходит к началу.
+log.addEventListener('scroll', () => {
+  const button = article.querySelector('[data-act=more]')
+  if (button && !button.disabled && log.scrollTop < 800) act('more', '', button).catch(warn)
+})
 function history() {
   const all = turns()
   article.replaceChildren(...all.map((t, k) => paintTurn(t, k === all.length - 1)))
   galleryCount()
-  if (rows.length && rows.length % 80 === 0)
+  if (older)
     article.insertAdjacentHTML(
       'afterbegin',
       btn('more', 'Показать предыдущие', 'history'),
@@ -714,14 +803,18 @@ async function select(next = '', pid = project) {
   pngs = draft?.pngs || []
   preview()
   rows = []
+  older = false
+  seen = 0
   history()
   render()
   resize()
   area.focus()
   if (id) {
-    const list = await api('history', { id })
+    const page = await api('chat', { id })
     if (seq !== generation) return
-    rows = list
+    rows = page.rows
+    older = page.more
+    seen = page.last
     history()
     bottom()
   }
@@ -744,7 +837,7 @@ async function loadState(reload) {
   if (!folder()) project = state.projects[0]?.id || ''
   if (data.dispatcher && !dispatch) {
     const {mount} = await import('/dispatcher.js')
-    dispatch = mount({api, warn, icon, markdown, reader, modelGroups, loadGroups, modelSelect,
+    dispatch = mount({api, warn, icon, markdown, sentTime, reader, modelGroups, loadGroups, modelSelect,
       mic:()=>mic('dispatcher'), chooseMic, select, context:()=>({state,project,chat:id})})
   }
   if (reload) dispatch?.refresh()
@@ -1490,14 +1583,21 @@ async function act(a, k, node) {
       )
     }
     case 'more': {
-      const seq = generation,
-        older = await api('history', { id, before: rows[0].id })
-      if (seq !== generation) return
-      if (!older.length) return node.remove()
-      const h = log.scrollHeight
-      rows.unshift(...older)
-      history()
-      log.scrollTop += log.scrollHeight - h
+      if (node.disabled) return
+      node.disabled = true
+      const seq = generation
+      try {
+        const page = await api('chat', { id, before: rows[0].id })
+        if (seq !== generation) return
+        // Прокрутку держим от нижнего края: сверху добавятся новые ходы.
+        const below = log.scrollHeight - log.scrollTop
+        rows.unshift(...page.rows)
+        older = page.more
+        history()
+        log.scrollTop = log.scrollHeight - below
+      } finally {
+        node.disabled = false
+      }
       return
     }
     case 'settings':
@@ -1584,10 +1684,13 @@ async function act(a, k, node) {
       return widen()
     case 'reveal':
     case 'external': {
-      const m = items().find((x) => x.key === viewing)
-      if (m?.id) await api('reveal', { media: m.id, open: a === 'external' })
+      if (shownFile?.id) await api('reveal', { media: shownFile.id, open: a === 'external' })
       return
     }
+    case 'reload':
+      return showPage(shownFile)
+    case 'source':
+      return stage.classList.contains('page') ? showSource(shownFile) : showPage(shownFile)
     case 'attach':
       return $('input[type=file]').click()
     case 'send':
@@ -1958,8 +2061,10 @@ stream.onmessage = (e) => {
   }
   if (d.sid !== id) return
   const scroll = log.scrollHeight - log.scrollTop - log.clientHeight < 100
-  if (d.row && d.row.id > (rows.at(-1)?.id || 0)) {
-    rows.push(d.row)
+  if (d.row && d.row.id > seen) {
+    seen = d.row.id
+    if (d.row.role === 'tool' && d.row.body.startsWith('ForgeWorker\n')) workerEvent(d.row)
+    else rows.push(d.row)
     relayoutLast()
     galleryCount()
     // Открытый просмотр переключается на новый файл агента.
@@ -2225,16 +2330,17 @@ for (const button of document.querySelectorAll('[data-limit]')) {
   limitUpdates.set(agent, { button, update })
 }
 
-// Просмотр картинок, видео и звука рядом с чатом.
+// Просмотр картинок, видео, звука и страниц HTML рядом с чатом.
 const viewer = el('viewer'),
   stage = el('stage'),
   strip = el('strip')
-let viewing = null
-const kind = (m) => m.mime.split('/')[0]
+let viewing = null,
+  shownFile = null
+const kind = (m) => (m.mime === 'text/html' ? 'page' : m.mime.split('/')[0])
 function clip(r) {
   try {
     const m = JSON.parse(r.body)
-    if (/^[a-f0-9-]{36}$/.test(m.id) && /^(image|video|audio)\//.test(m.mime))
+    if (/^[a-f0-9-]{36}$/.test(m.id) && /^((image|video|audio)\/|text\/html$)/.test(m.mime))
       return { id: m.id, mime: m.mime, name: String(m.name || 'файл') }
   } catch {}
 }
@@ -2263,6 +2369,35 @@ function galleryCount() {
     g = el('gallery')
   g.hidden = !n
   g.innerHTML = icon('image') + '<small>' + n + '</small>'
+}
+async function viewLinkedPage(href) {
+  const m = await api('page', { id, href })
+  prepareViewer(m, 'page')
+  strip.replaceChildren()
+  showPage(m)
+}
+function showPage(m) {
+  reader.close(stage)
+  el('readDoc').hidden = true
+  stage.className = 'page'
+  const frame = document.createElement('iframe')
+  // Без allow-same-origin страница не видит Forge и его данные.
+  frame.sandbox =
+    'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-pointer-lock'
+  frame.allow = 'fullscreen; autoplay'
+  frame.title = m.name
+  frame.src = '/page/' + m.id
+  stage.replaceChildren(frame)
+}
+async function showSource(m) {
+  stage.className = 'document'
+  const page = document.createElement('div')
+  page.tabIndex = 0
+  page.className = 'plain'
+  page.textContent = 'Загрузка…'
+  stage.replaceChildren(page)
+  const res = await fetch('/media/' + m.id)
+  page.textContent = res.ok ? await res.text() : 'Файл не найден'
 }
 async function viewDocument(href, link) {
   prepareViewer(link, 'document')
@@ -2301,6 +2436,7 @@ function prepareViewer(m, k, count = '') {
   reader.close(stage)
   el('readDoc').hidden = true
   viewing = m.key ?? null
+  shownFile = m
   viewer.hidden = false
   el('vname').textContent = m.name
   el('vname').title = m.path || m.name
@@ -2309,6 +2445,8 @@ function prepareViewer(m, k, count = '') {
     button.hidden = !count
   for (const a of ['reveal', 'external'])
     viewer.querySelector('[data-act=' + a + ']').hidden = !m.id
+  for (const a of ['reload', 'source'])
+    viewer.querySelector('[data-act=' + a + ']').hidden = k !== 'page'
   for (const a of ['onwheel', 'ondblclick', 'onpointerdown', 'onpointermove', 'onpointerup', 'onpointercancel'])
     stage[a] = null
   stage.className = k
@@ -2323,6 +2461,8 @@ function view(key, play) {
   prepareViewer(m, k, list.length > 1 ? i + 1 + ' / ' + list.length : '')
   if (k === 'image') {
     showImage(m.src, m.name)
+  } else if (k === 'page') {
+    showPage(m)
   } else {
     if (k === 'audio') stage.insertAdjacentHTML('beforeend', icon('music'))
     const player = document.createElement(k)
@@ -2339,7 +2479,7 @@ function view(key, play) {
               `<button data-act="view" data-key="${x.key}" class="${x.key === viewing ? 'selected' : ''}" title="${esc(x.name)}">${
                 kind(x) === 'image'
                   ? `<img src="${esc(x.src)}" alt="" loading="lazy">`
-                  : icon(kind(x) === 'video' ? 'film' : 'music')
+                  : icon({ video: 'film', audio: 'music', page: 'globe' }[kind(x)])
               }</button>`,
           )
           .join('')
@@ -2357,7 +2497,7 @@ function unview() {
   viewer.hidden = true
   viewer.classList.remove('wide')
   stage.replaceChildren()
-  viewing = null
+  viewing = shownFile = null
 }
 function widen() {
   const wide = viewer.classList.toggle('wide')

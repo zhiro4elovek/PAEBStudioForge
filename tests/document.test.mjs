@@ -11,6 +11,7 @@ test('local links exclude web URLs, network shares and unsupported schemes', () 
   for (const href of ['https://example.com/a.md', '//server/a.txt', 'javascript:a.md', 'x.exe', '%zz.txt'])
     assert.equal(fileLink(href), undefined)
   assert.equal(fileLink('S:/project/a.md#L3').type, 'markdown')
+  assert.equal(fileLink('site/index.html').type, 'page')
   assert.equal(fileLink('./pitch/T4-board.jpg').type, 'image/jpeg')
 })
 

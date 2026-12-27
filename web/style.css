@@ -1112,6 +1112,15 @@ header #push i {
   padding: 14px;
   user-select: none;
 }
+#stage.page {
+  padding: 0;
+}
+#stage iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #fff;
+}
 #stage.document {
   display: block;
   padding: 0;
@@ -1286,6 +1295,12 @@ article .shot {
 }
 .i-play {
   mask-image: url(/icons/play.svg);
+}
+.i-globe {
+  mask-image: url(/icons/globe.svg);
+}
+.i-code-xml {
+  mask-image: url(/icons/code-xml.svg);
 }
 .i-music {
   mask-image: url(/icons/music.svg);
@@ -1706,6 +1721,8 @@ article .worker pre {
 .i-volume-2 { mask-image: url(/icons/volume-2.svg); }
 .i-pause { mask-image: url(/icons/pause.svg); }
 button.listen { display: inline-flex; vertical-align: middle; padding: 5px; color: var(--muted); }
+time.sent { font-size: 12px; color: var(--muted); white-space: nowrap; user-select: none; font-variant-numeric: tabular-nums; }
+article time.sent { margin-left: 6px; vertical-align: middle; }
 button.listen:hover { color: var(--accent); }
 ::highlight(reading) { background: #8c4923; color: white; }
 #reader {

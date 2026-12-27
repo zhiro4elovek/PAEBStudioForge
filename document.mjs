@@ -2,9 +2,24 @@ import { open, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { fileLink } from './web/file-link.js'
 
-function inside(root, path) {
+export function inside(root, path) {
   const rel = relative(root, path)
   return rel && !isAbsolute(rel) && !/^\.\.(?:[\\/]|$)/.test(rel)
+}
+
+// Настоящий путь к странице HTML по ссылке из ответа агента.
+export async function pagePath(root, href) {
+  const link = fileLink(href)
+  if (!root || link?.type !== 'page') throw Error('Ссылка на файл недоступна')
+  let target, base
+  try {
+    base = await realpath(root)
+    target = await realpath(resolve(root, link.path))
+  } catch {
+    throw Error('Файл не найден или недоступен')
+  }
+  if (!inside(base, target)) throw Error('Файл вне папки проекта')
+  return { path: target, root: base }
 }
 
 export async function readDocument(root, href) {

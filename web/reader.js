@@ -6,7 +6,7 @@ export function passages(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const blocks = []
   for (let n; (n = walker.nextNode());) {
-    if (n.parentElement.closest('button,script,style,[hidden]') || (range && !range.intersectsNode(n))) continue
+    if (n.parentElement.closest('button,script,style,.sent,[hidden]') || (range && !range.intersectsNode(n))) continue
     const start = range?.startContainer === n ? range.startOffset : 0
     const end = range?.endContainer === n ? range.endOffset : n.length
     if (end <= start) continue

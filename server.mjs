@@ -19,8 +19,9 @@ import {
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { run, configured, catalog } from './agents.mjs'
+import { createHistory } from './history.mjs'
 import { createMedia } from './media.mjs'
-import { readDocument } from './document.mjs'
+import { readDocument, pagePath } from './document.mjs'
 import { createReader } from './reader.mjs'
 import { createSpeech, MODEL, RATE, MAX_SECONDS } from './speech.mjs'
 import { isWindows, isMac, dataDir, findExecutable } from './paths.mjs'
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS schedules(sid TEXT PRIMARY KEY,minutes INTEGER,text T
 CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,value TEXT);`)
 const sql = (q) => db.prepare(q)
 const media = createMedia(db, dir)
+const chatHistory = createHistory(sql)
 const reader = createReader(join(dir, 'models'))
 const speech = createSpeech({
   dir: join(dir, 'models', MODEL),
@@ -70,6 +72,10 @@ if (
     .some((c) => c.name === 'rules')
 )
   db.exec("ALTER TABLE projects ADD COLUMN rules TEXT DEFAULT ''")
+// Время отправки в миллисекундах. У сообщений до этого обновления его нет.
+for (const table of ['messages', 'dispatch_log'])
+  if (!sql(`PRAGMA table_info(${table})`).all().some((c) => c.name === 'time'))
+    db.exec(`ALTER TABLE ${table} ADD COLUMN time INTEGER`)
 const sessions =
   `SELECT sessions.*, inputTokens, outputTokens,
    (SELECT sum(inputTokens) FROM agent_usage WHERE sid=sessions.id AND slot>0) AS workerInput,
@@ -197,10 +203,11 @@ if (!sql('SELECT id FROM projects LIMIT 1').get()) {
   project(workspace)
 }
 function append(sid, role, body, image = null) {
+  const time = Date.now()
   const id = sql(
-    'INSERT INTO messages(sid,role,body,image) VALUES(?,?,?,?)',
-  ).run(sid, role, body, image).lastInsertRowid
-  broadcast({ sid, row: { id, role, body, image } })
+    'INSERT INTO messages(sid,role,body,image,time) VALUES(?,?,?,?,?)',
+  ).run(sid, role, body, image, time).lastInsertRowid
+  broadcast({ sid, row: { id, role, body, image, time } })
   return id
 }
 function status(id, value) {
@@ -355,7 +362,7 @@ function ask(s, b) {
   const show = (list) => {
     for (const m of list) append(s.id, 'media', JSON.stringify(m))
   }
-  // Пути к картинкам, видео и звукам из ответа агента становятся карточками.
+  // Пути к картинкам, видео, звукам и страницам из ответа агента становятся карточками.
   function scan() {
     if (said) show(shown.text(said, cwd))
     said = ''
@@ -530,6 +537,12 @@ async function api(action, b) {
     case 'document': {
       const project = sql('SELECT path FROM projects JOIN sessions ON projects.id=sessions.project WHERE sessions.id=?').get(b.id)
       return readDocument(project?.path, b.href)
+    }
+    case 'page': {
+      const project = sql('SELECT path FROM projects JOIN sessions ON projects.id=sessions.project WHERE sessions.id=?').get(b.id)
+      const { path, root } = await pagePath(project?.path, b.href)
+      const { id, name, mime } = media.link(path, root)
+      return { id, name, mime }
     }
     case 'shutdown':
       assert(!jobs.size && !dispatcher.busy(), 'Сначала дождись завершения задач или останови их')
@@ -874,6 +887,10 @@ async function api(action, b) {
           JOIN messages m ON m.id=u.turn AND m.sid=u.sid
           WHERE u.sid=? ORDER BY turn DESC,slot,u.rowid`).all(s.id),
       }
+    case 'chat':
+      return chatHistory.page(s.id, b.before, s.status === 'running')
+    case 'details':
+      return chatHistory.details(s.id, b.turn, b.worker)
     case 'history':
       return sql(
         'SELECT * FROM messages WHERE sid=? AND id<? ORDER BY id DESC LIMIT 80',
@@ -975,6 +992,12 @@ createServer(async (req, res) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
   const url = req.url
   try {
+    // Файлы страницы запрашивает песочница, её origin равен null.
+    const page = /^\/page\/([a-f0-9-]{36})(?:\/([^?#]*))?(?:\?.*)?$/.exec(url)
+    if (page && (req.method === 'GET' || req.method === 'HEAD')) {
+      assert(req.headers.host === host)
+      return media.page(req, res, page[1], page[2])
+    }
     assert(
       req.headers.host === host &&
         (!req.headers.origin || req.headers.origin === origin),
