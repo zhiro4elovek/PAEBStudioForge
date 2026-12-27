@@ -53,6 +53,9 @@ export function run({
   onInspection,
   local,
   emit,
+  // Начало нового текстового сообщения. Агент может прислать несколько
+  // сообщений подряд без инструментов между ними.
+  onMessage = () => {},
   media = () => {},
   usage = () => {},
   remember,
@@ -169,6 +172,12 @@ export function run({
     }
     leftovers = () => [...rejected, ...inflight.values(), ...waiting]
     const streamed = new Set()
+    let spoken
+    const say = (id, text) => {
+      if (id !== spoken) onMessage()
+      spoken = id
+      answer(text)
+    }
     onEvent = (e) => {
       const p = e.params || {},
         i = p.item
@@ -187,13 +196,24 @@ export function run({
         })
       if (e.id === 1) {
         send({ method: 'initialized' })
-        rpc(2, s.native ? 'thread/resume' : 'thread/start', {
-          threadId: s.native || undefined,
-          cwd,
-          model,
-          approvalPolicy: 'never',
-          sandbox: s.dispatcher ? 'read-only' : 'danger-full-access',
-        })
+        // Метка чата Forge в developer instructions: она попадает в файл
+        // сессии Codex, поэтому другие агенты находят чат по ID через поиск.
+        if (s.native)
+          rpc(2, 'thread/resume', {
+            threadId: s.native,
+            cwd,
+            model,
+            approvalPolicy: 'never',
+            sandbox: s.dispatcher ? 'read-only' : 'danger-full-access',
+          })
+        else
+          rpc(2, 'thread/start', {
+            cwd,
+            model,
+            approvalPolicy: 'never',
+            sandbox: s.dispatcher ? 'read-only' : 'danger-full-access',
+            developerInstructions: 'Forge chat id: ' + s.id,
+          })
       }
       if (e.id === 2) {
         const threadId = e.result.thread.id
@@ -236,7 +256,7 @@ export function run({
       }
       if (e.method === 'item/agentMessage/delta') {
         streamed.add(p.itemId)
-        answer(p.delta)
+        say(p.itemId, p.delta)
       }
       if (e.method === 'item/started' && i.type === 'commandExecution')
         tool('Терминал', i.command)
@@ -246,7 +266,7 @@ export function run({
         if (i.type === 'exitedReviewMode' && !answered) answer(i.review)
         if (i.type === 'contextCompaction' && input === '/compact')
           answer('Контекст сжат.')
-        if (i.type === 'agentMessage' && !streamed.has(i.id)) answer(i.text)
+        if (i.type === 'agentMessage' && !streamed.has(i.id)) say(i.id, i.text)
         if (i.type === 'commandExecution') {
           tool('Вывод · ' + i.exitCode, i.aggregatedOutput)
           if (onInspection && i.exitCode === 0) {
@@ -297,11 +317,19 @@ export function run({
       '--replay-user-messages',
       ...(s.dispatcher ? ['--tools', ''] : ['--dangerously-skip-permissions']),
     ]
-    if (existsSync(join(cwd, 'AGENTS.md')))
-      args.push(
-        '--append-system-prompt',
-        'Read and follow AGENTS.md in the current project before working on it.',
-      )
+    // Метка чата Forge в системном промпте: она попадает в файл сессии
+    // Claude, поэтому другие агенты находят чат по ID через поиск.
+    args.push(
+      '--append-system-prompt',
+      [
+        existsSync(join(cwd, 'AGENTS.md'))
+          ? 'Read and follow AGENTS.md in the current project before working on it.'
+          : '',
+        'Forge chat id: ' + s.id,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
     if (s.native) args.push('--resume', s.native)
     if (model) args.push('--model', model)
     if (s.effort) args.push('--effort', s.effort)
@@ -394,6 +422,9 @@ export function run({
       }
       // Строки субагента (parent_tool_use_id) идут в его блок, а не в ответ.
       const parent = e.parent_tool_use_id || ''
+      if (e.event?.type === 'content_block_start' &&
+          e.event.content_block?.type === 'text' && !parent)
+        onMessage()
       if (e.event?.delta?.type === 'text_delta' && !parent) {
         streamed = true
         answer(e.event.delta.text)
@@ -414,8 +445,10 @@ export function run({
         }
         if (b.type === 'text' && e.type === 'assistant' && parent && b.text)
           tool(mark('Агент пишет', '', parent), b.text)
-        else if (b.type === 'text' && e.type === 'assistant' && !streamed)
+        else if (b.type === 'text' && e.type === 'assistant' && !streamed) {
+          onMessage()
           answer(b.text)
+        }
       }
       if (e.type === 'assistant' && !parent) streamed = false
       if (e.type === 'result') {
@@ -522,6 +555,7 @@ export function run({
       if (e.type === 'extension_ui_request')
         send({ type: 'extension_ui_response', id: e.id, cancelled: true })
       const a = e.assistantMessageEvent
+      if (a?.type === 'text_start') onMessage()
       if (a?.type === 'text_delta') answer(a.delta)
       if (e.type === 'tool_execution_start') {
         if (onInspection) inspections.set(e.toolCallId, e)

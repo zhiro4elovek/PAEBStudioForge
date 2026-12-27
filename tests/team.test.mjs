@@ -387,3 +387,78 @@ test('quoted commands in ordinary replies never schedule work', async () => {
   assert.equal(error,'')
   assert.equal(output,reply)
 })
+
+test('command after progress notes and tool calls schedules helpers', async () => {
+  const jobs = [], prompts = []
+  let output = '', turns = 0
+  const error = await new Promise(finish => runTeam({
+    team:[pi,pi], s:{}, cwd:'.', input:'request', finish,
+    emit(role,text){ if (role === 'assistant') output += text },
+  }, c => {
+    if (c.planning) c.emit('assistant','SOLO')
+    else if (c.worker) {
+      jobs.push(c.input.split('\n').at(-1))
+      c.emit('assistant','report')
+    } else {
+      prompts.push(c.input)
+      if (!turns++) {
+        c.emit('assistant','Checking. ')
+        c.emit('tool','Bash\nls')
+        c.emit('assistant','FORGE_')
+        c.emit('assistant','TASKS\nA: first')
+        c.emit('tool','Bash\npwd')
+        c.emit('assistant','FORGE_TASKS\nB: second')
+      } else c.emit('assistant','finished')
+    }
+    c.finish()
+  }))
+  assert.equal(error,'')
+  assert.deepEqual(jobs,['first','second'])
+  assert.equal(output,'Checking. finished')
+  assert.match(prompts[1],/report/)
+  for (const p of prompts) {
+    assert.doesNotMatch(p,/Не запускай дополнительных агентов/)
+    assert.match(p,/отдай следующую группу заданий помощникам/)
+  }
+})
+
+test('rounds are limited and the last turn cannot assign', async () => {
+  let turns = 0, last = ''
+  const error = await new Promise(finish => runTeam({
+    team:[pi], s:{}, cwd:'.', input:'request', finish, emit(){},
+  }, c => {
+    if (!c.worker && !c.planning) { turns++; last = c.input }
+    c.emit('assistant', c.worker ? 'report' : 'FORGE_TASKS\nA: again')
+    c.finish()
+  }))
+  assert.equal(error,'')
+  assert.equal(turns,21)
+  assert.match(last,/Лимит раундов исчерпан/)
+})
+
+test('command in a separate message without tool calls schedules helpers', async () => {
+  const jobs = [], workers = []
+  let output = '', turns = 0
+  const error = await new Promise(finish => runTeam({
+    team:[pi], s:{}, cwd:'.', input:'request', finish,
+    emit(role,text){
+      if (role === 'assistant') output += text
+      if (text.startsWith('ForgeWorker\n')) workers.push(text)
+    },
+  }, c => {
+    const say = text => { c.onMessage(); c.emit('assistant',text) }
+    if (c.planning) { say('No split needed.'); say('SOLO') }
+    else if (c.worker) {
+      jobs.push(c.input.split('\n').at(-1))
+      say('checked.')
+      say('report')
+    } else if (!turns++) { say('Next step.'); say('FORGE_TASKS\nA: first') }
+    else say('finished')
+    c.finish()
+  }))
+  assert.equal(error,'')
+  assert.deepEqual(jobs,['first'])
+  assert.equal(turns,2)
+  assert.equal(output,'Next step.finished')
+  assert.ok(workers.some(e => e.includes('checked.\\n\\nreport')))
+})

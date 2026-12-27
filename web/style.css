@@ -779,6 +779,35 @@ article pre code, #stage.document pre code {
   color: #efedef;
   background: transparent;
 }
+.pre-wrap {
+  position: relative;
+}
+.pre-wrap .copyBlock {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s, color .15s;
+}
+.pre-wrap:hover .copyBlock,
+.pre-wrap:focus-within .copyBlock {
+  opacity: 1;
+  pointer-events: auto;
+}
+.pre-wrap .copyBlock:hover {
+  color: var(--text);
+}
+.pre-wrap .copyBlock i {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
 blockquote {
   margin-inline: 0;
   padding-left: 16px;
@@ -796,6 +825,35 @@ summary {
 td, th {
   border: 1px solid var(--edge);
   padding: 8px 12px;
+}
+.copy-cell {
+  position: relative;
+  padding-right: 30px;
+}
+.copy-cell .cellCopy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s, color .15s;
+}
+.copy-cell:hover .cellCopy,
+.copy-cell:focus-within .cellCopy {
+  opacity: 1;
+  pointer-events: auto;
+}
+.copy-cell .cellCopy:hover {
+  color: var(--text);
+}
+.copy-cell .cellCopy i {
+  display: block;
+  width: 13px;
+  height: 13px;
 }
 table {
   border-collapse: collapse;

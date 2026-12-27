@@ -2428,3 +2428,70 @@ viewer.querySelector('.grip').onpointerdown = (e) => {
   addEventListener('pointermove', move)
   addEventListener('pointerup', up)
 }
+// Кнопка копирования у блоков кода и простого текста.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const t = document.createElement('textarea')
+    t.value = text
+    t.style.position = 'fixed'
+    t.style.opacity = '0'
+    document.body.append(t)
+    t.select()
+    document.execCommand('copy')
+    t.remove()
+  }
+}
+function attachCopy(pre) {
+  if (pre.dataset.copy || pre.closest('.pre-wrap')) return
+  pre.dataset.copy = '1'
+  const wrap = document.createElement('div')
+  wrap.className = 'pre-wrap'
+  pre.replaceWith(wrap)
+  wrap.append(pre)
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'copyBlock'
+  b.title = 'Копировать'
+  b.setAttribute('aria-label', 'Копировать')
+  b.innerHTML = icon('copy')
+  b.onmousedown = (e) => e.preventDefault()
+  b.onclick = () => copyText(pre.textContent).then(
+    () => toast('Текст скопирован'),
+    (e) => toast(e.message),
+  )
+  wrap.append(b)
+}
+function attachCell(cell) {
+  if (cell.dataset.copyCell || !cell.closest('article, #stage, .dFeed')) return
+  if (cell.querySelector('pre')) return
+  cell.dataset.copyCell = '1'
+  cell.classList.add('copy-cell')
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'cellCopy'
+  b.title = 'Копировать ячейку'
+  b.setAttribute('aria-label', 'Копировать ячейку')
+  b.innerHTML = icon('copy')
+  b.onmousedown = (e) => e.preventDefault()
+  b.onclick = (e) => {
+    e.stopPropagation()
+    copyText(cell.textContent.trim()).then(
+      () => toast('Ячейка скопирована'),
+      (err) => toast(err.message),
+    )
+  }
+  cell.append(b)
+}
+function copyable(root) {
+  if (root.nodeType !== 1) return
+  if (root.matches('pre')) return attachCopy(root)
+  if (root.matches('td, th')) return attachCell(root)
+  for (const p of root.querySelectorAll('pre')) attachCopy(p)
+  for (const c of root.querySelectorAll('td, th')) attachCell(c)
+}
+new MutationObserver((list) => {
+  for (const m of list) for (const n of m.addedNodes) copyable(n)
+}).observe(document.body, { childList: true, subtree: true })
+copyable(document.body)

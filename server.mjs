@@ -84,7 +84,30 @@ function broadcast(data) {
   for (const r of clients)
     if (!r.write(msg) && r.writableLength > 1024 * 1024) r.destroy()
 }
-const changed = () => broadcast({ refresh: true })
+// Текстовый указатель чатов. Агент находит чат по ID обычным поиском
+// по папке данных: строка содержит ID чата, агента и ID его сессии.
+function writeChatIndex() {
+  const cell = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ')
+  const rows = sql(
+    `SELECT sessions.id, sessions.agent, sessions.native, sessions.archived,
+     projects.path, projects.name, sessions.title
+     FROM sessions LEFT JOIN projects ON projects.id=sessions.project
+     ORDER BY sessions.updated DESC`,
+  ).all()
+  const lines = [
+    '# id\tagent\tnative\tarchived\tproject path\tproject name\ttitle',
+    ...rows.map((r) =>
+      [r.id, r.agent, r.native, r.archived, r.path, r.name, r.title]
+        .map(cell)
+        .join('\t'),
+    ),
+  ]
+  writeFileSync(join(dir, 'chats.index'), lines.join('\n') + '\n')
+}
+function changed() {
+  writeChatIndex()
+  broadcast({ refresh: true })
+}
 let updateInfo = null
 // Сравнение версий: 1.2.10 больше 1.2.9.
 function compareVersion(a, b) {
@@ -264,7 +287,8 @@ function ask(s, b) {
     assert(!input.startsWith('/'), 'Команды / доступны после завершения ответа')
     return steer(input, savePngs(pngs))
   }
-  assert(!teamProjects.has(s.project), 'В этом проекте уже работает команда')
+  // Параллельные чаты проекта разрешены. Команда и совет по-прежнему
+  // запускаются только в свободном проекте — проверка ниже.
   let team, council
   assert(!(b.team && b.council), 'Выбери либо гибрид, либо совет')
   if (b.worktreeProject != null)
@@ -403,6 +427,7 @@ function ask(s, b) {
   const remember = (id) => {
     s.native = id
     sql('UPDATE sessions SET native=? WHERE id=?').run(id, s.id)
+    writeChatIndex()
   }
   try {
     const local = sql('SELECT * FROM models WHERE id=?').get(s.provider)
@@ -451,7 +476,7 @@ function runSchedules() {
   for (const { sid, minutes, text } of sql('SELECT * FROM schedules WHERE next<=?').all(Date.now())) {
     sql('UPDATE schedules SET next=? WHERE sid=?').run(Date.now() + minutes * 60000, sid)
     const s = sql(sessions + ' WHERE sessions.id=?').get(sid)
-    if (!s || s.archived || jobs.has(sid) || teamProjects.has(s.project)) continue
+    if (!s || s.archived || jobs.has(sid)) continue
     try {
       ask(s, { text })
     } catch (e) {
@@ -1003,6 +1028,7 @@ createServer(async (req, res) => {
     res.end(JSON.stringify({ error: e.message }))
   }
 }).listen(port, '127.0.0.1', () => {
+  writeChatIndex()
   for (const { id } of sql(
     "SELECT id FROM sessions WHERE status='running'",
   ).all()) {
